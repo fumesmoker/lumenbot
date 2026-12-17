@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard · LumenBot</title>
+<link rel="icon" href="/static/img/lumen-icon.png">
+<link rel="stylesheet" href="/static/site.css?v=1797541331">
+</head>
+<body class="hub">
+<nav class="nav"><div class="container" style="max-width:none">
+  <a href="/" class="logo"><span class="logo-mark"></span><span>Lumen<b>Bot</b></span></a>
+  <div class="nav-links">
+    <div class="userbox" id="user"></div>
+    <a class="btn btn-ghost btn-sm" href="/logout">Log out</a>
+  </div>
+</div></nav>
+
+<div class="app">
+  <aside class="side">
+    <h4>Your servers</h4>
+    <div id="servers"><div class="skeleton" style="height:58px"></div></div>
+    <div id="twside"></div>
+    <div class="spacer"></div>
+    <a class="btn btn-gold btn-sm" id="invite" href="#" target="_blank" rel="noopener">+ Add to a server</a>
+    <a class="btn btn-twitch btn-sm" href="/twitch" style="margin-top:8px">Add to Twitch</a>
+    <div class="tiny">Server missing? <a href="/login">Refresh your list</a></div>
+    <div class="tiny" id="botcount" style="margin-top:6px"></div>
+  </aside>
+  <main class="main" id="main"><div class="skeleton" style="height:90px;margin-bottom:20px"></div><div class="skeleton" style="height:260px"></div></main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="/static/dashboard.js?v=1797541331"></script>
+<script src="/static/twitch-panel.js?v=1797541331"></script>
+</body>
+</html>

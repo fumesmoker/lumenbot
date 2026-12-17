@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy Policy · LumenBot</title><link rel="icon" href="/static/img/lumen-icon.png">
+<link rel="stylesheet" href="/static/site.css?v=1797541331"></head>
+<body>
+<nav class="nav"><div class="container">
+  <a href="/" class="logo"><span class="logo-mark"></span><span>Lumen<b>Bot</b></span></a>
+  <div class="nav-links"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a class="btn btn-gold btn-sm" href="/dashboard">Dashboard</a></div>
+</div></nav>
+<main class="doc">
+
+<h1>Privacy Policy</h1>
+<p class="date">Last updated: 16 December 2026</p>
+<p>This policy explains what LumenBot collects, why it collects it, and how to delete it. LumenBot only collects what it needs to track the games of people who choose to link their accounts.</p>
+
+<h2>What we store</h2>
+<div class="box"><ul>
+<li><b>Discord IDs:</b> your Discord user ID, the server ID, and the channel chosen with <code>/setchannel</code>.</li>
+<li><b>Linked Riot accounts:</b> for each account you link (up to 5 per game per server), your Riot ID (name and tag), region, the account ID (PUUID) Riot gives the bot, and which one is your ⭐ main.</li>
+<li><b>Profile-icon check (League links only):</b> while you link a League account, we read its current profile icon from Riot and remember the 3 icons we offered you for up to 15 minutes, until you verify or the check expires. We don't keep your icon afterwards.</li>
+<li><b>Website sign-in (only if you use the dashboard):</b> your Discord username and avatar, and the list of servers you share with LumenBot (name, icon, and whether you can manage it). This is kept for up to 7 days per sign-in, and deleted when you log out or it expires. We never store your Discord password or login token.</li>
+<li><b>Mini games (only if you play them):</b> your coin balance, items and titles bought in the shop, daily streak, solve counts, your daily-skin guesses for each day, and your display name, so you can appear on the server and global coin leaderboards.</li>
+<li><b>Twitch (only if you connect a channel):</b> your Twitch user ID and channel name, which of your linked League accounts the chat commands use, whether the bot is switched on for your chat, and any custom commands, timed messages and command settings you or your mods create on the dashboard or in chat. Twitch sign-in asks for no permissions, and we don’t store your Twitch login token. LumenBot reads chat only to spot its own <code>!</code> commands. It doesn’t store chat messages or viewer names.</li>
+<li><b>Twitch mod access (only if you use it):</b> if you verify as a Twitch moderator on the dashboard, we store your Twitch user ID and name and the list of channel IDs Twitch says you moderate, so you can manage LumenBot for them. We don’t keep your Twitch sign-in token. The check expires after 24 hours.</li>
+<li><b>Jumpscare sounds (only if you set them up):</b> who may use <code>!playsound</code>, its cooldown, when a sound last played, and the secret code in your OBS overlay link. The overlay page only receives which sound to play and the Twitch name of whoever triggered it; nothing is sent back from OBS, and you can replace the link at any time on the dashboard.</li>
+<li><b>Game history for linked accounts:</b> match ID, time, queue, champion or agent, win or loss, kills, deaths and assists, a few extra stats (such as CS, damage, map and score), LP or RR changes, and rank.</li>
+</ul></div>
+<p>LumenBot does <b>not</b> read your messages, collect email addresses, passwords or payment details, or use advertising or tracking cookies. The website uses one essential cookie to keep you signed in, plus a short-lived one that protects the sign-in step. It does not ask for the Discord “Message Content” or “Server Members” permissions.</p>
+<p>Scoreboard images show the public in-game names and stats of everyone in a match, as Riot provides them. The bot doesn’t store data for players who haven’t linked an account. It only stores the game history of linked accounts.</p>
+
+<h2>Why we use it</h2>
+<p>Only to run the bot’s features: posting match results and scoreboards, and showing <code>/stats</code>, <code>/recent</code>, <code>/lastgame</code> and <code>/leaderboard</code>, and the website dashboard. Your data is never sold, shared for advertising, or used for anything else.</p>
+
+<h2>Who else receives data</h2>
+<ul>
+<li><b>Riot Games API:</b> your Riot ID and account ID, to look up matches and ranks.</li>
+<li><b>HenrikDev API</b> (Valorant only): your Riot ID and account ID, for the same reason.</li>
+<li><b>Twitch:</b> the bot’s replies in your chat. If you connect a channel, Twitch tells LumenBot your user ID and channel name. LumenBot also asks Twitch which channels are live, to post lobby info only while you stream.</li>
+<li><b>lolpros.gg</b> (only if lobby info is on): when you start a game on stream, the public Riot IDs of the players in your lobby are looked up on lolpros.gg to name pros and streamers. Answers are cached for up to a day.</li>
+<li><b>Discord:</b> the messages and images the bot posts. If you sign in on the website, Discord tells LumenBot who you are and which servers you’re in.</li>
+</ul>
+<p>Each of these services has its own privacy policy.</p>
+
+<h2>Keeping LumenBot safe</h2>
+<p>If someone breaks the <a href="/terms">Terms</a>, the bot’s operator can block a Discord user, a server or a Twitch channel. For that we keep the blocked ID, a name to recognise it, the reason and the date, plus a log of moderation actions, for as long as the block lasts.</p>
+<h2>Where it is stored</h2>
+<p>Data is stored in a database on a private server in Germany (EU), and only the bot’s operator can access it.</p>
+
+<h2>How long we keep it</h2>
+<p>Data is kept for as long as your account stays linked. Then:</p>
+<ul>
+<li><code>/unlink</code> deletes your link straight away. Your stored game history and rank data are also deleted, unless the same Riot account is still linked in another server.</li>
+<li>If LumenBot is removed from a server, that server’s settings and links are deleted, along with any game history no longer linked anywhere, and its <code>/game top</code> list.</li>
+<li>Disconnecting Twitch on the <a href="/twitch">Twitch page</a> deletes your Twitch link, custom commands and timed messages straight away, and the bot leaves your chat.</li>
+<li>Mini-game wallets are kept until you ask for them to be deleted, so your coins and streak carry over between servers.</li>
+</ul>
+<p>Messages the bot has already posted in Discord stay there until someone in the server deletes them.</p>
+
+<h2>Your rights</h2>
+<p>You can ask to see, correct or delete your data at any time. The quickest way to delete it is <code>/unlink</code>. For anything else, contact the bot operator through the Discord server where LumenBot is installed. If you are in the EU or UK, you also have rights under the GDPR, including the right to complain to your local data protection authority.</p>
+
+<h2>Children</h2>
+<p>LumenBot is meant for people old enough to use Discord under its own rules, which is at least 13, or older where local law requires it.</p>
+
+<h2>Changes</h2>
+<p>This policy may change from time to time. The date at the top shows the latest version.</p>
+</main>
+<footer class="site"><div class="container">
+  <div><a href="/" class="logo"><span class="logo-mark"></span><span>Lumen<b>Bot</b></span></a>
+  <div class="legal">LumenBot isn’t endorsed by Riot Games and doesn’t reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, League of Legends and Valorant are trademarks or registered trademarks of Riot Games, Inc.</div></div>
+  <div class="links"><a href="/dashboard">Dashboard</a><a href="/twitch">Twitch</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></div>
+</div></footer>
+</body></html>

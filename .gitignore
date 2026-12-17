@@ -1,0 +1,17 @@
+# secrets and data
+.env
+*.db
+*.db-*
+*.db.bak*
+*.bak*
+
+# sound files and artwork are not part of the open-source code (bring your own)
+sounds/
+sounds-originals/
+web/static/img/lumen-art.jpg
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/

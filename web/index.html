@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LumenBot · League of Legends & Valorant tracker for Discord</title>
+<meta name="description" content="LumenBot posts a full scoreboard to your Discord after every League of Legends and Valorant game, and tracks K/D/A, LP and RR gains, rank progress and leaderboards.">
+<link rel="icon" href="/static/img/lumen-icon.png">
+<link rel="stylesheet" href="/static/site.css?v=1797541331">
+</head>
+<body>
+
+<nav class="nav"><div class="container">
+  <a href="/" class="logo"><span class="logo-mark"></span><span>Lumen<b>Bot</b></span></a>
+  <div class="nav-links">
+    <a class="hide-sm" href="#features">Features</a>
+    <a class="hide-sm" href="#showcase">Scoreboards</a>
+    <a class="hide-sm" href="#games">Mini games</a>
+    <a class="hide-sm" href="#how">How it works</a>
+    <a class="hide-sm" href="#commands">Commands</a>
+    <a class="hide-sm" href="/twitch">Twitch</a>
+    <a href="/dashboard">Dashboard</a>
+    <a class="btn btn-gold btn-sm invite" href="https://discord.com/oauth2/authorize?client_id=1581758488013439149&scope=bot+applications.commands&permissions=19456">Add to Discord</a>
+  </div>
+</div></nav>
+
+<header class="hero"><div class="hero-art" aria-hidden="true"></div><div class="container">
+  <span class="eyebrow"><i></i>For League of Legends &amp; Valorant squads</span>
+  <h1 class="title">Every game. Every LP.<br><span class="grad">Posted the moment it ends.</span></h1>
+  <p class="lead">LumenBot watches your linked accounts and posts a full scoreboard to Discord after every game. It tracks K/D/A, LP and RR gains, promotions and streaks, and keeps a leaderboard for your whole server.</p>
+  <div class="cta-row">
+    <a class="btn btn-gold invite" href="https://discord.com/oauth2/authorize?client_id=1581758488013439149&scope=bot+applications.commands&permissions=19456">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.6 1.3a18.4 18.4 0 0 0-5.6 0L8.6 3a19.7 19.7 0 0 0-4.9 1.4C.6 9 0 13.6.3 18.1a19.9 19.9 0 0 0 6 3l1.3-2.1a12.9 12.9 0 0 1-2-1l.5-.4a14.2 14.2 0 0 0 12.2 0l.5.4c-.6.4-1.3.7-2 1l1.3 2.1a19.8 19.8 0 0 0 6-3c.5-5.2-.8-9.8-3.8-13.7ZM8.5 15.4c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Zm7 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Z"/></svg>
+      Add LumenBot to Discord</a>
+    <a class="btn btn-twitch" href="/twitch"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M4.3 2 3 5.5V20h5v2.5h2.8L13.3 20h4L22 15.3V2H4.3Zm15.9 12.4-2.9 2.9h-4.7l-2.5 2.5v-2.5H6.2V3.8h14v10.6ZM17.3 7.3h-1.8v5.1h1.8V7.3Zm-4.9 0h-1.8v5.1h1.8V7.3Z"/></svg>Add to Twitch</a>
+    <a class="btn btn-ghost" href="/signup">Open the dashboard →</a>
+  </div>
+  <p class="note">Free · Set up in under a minute · No passwords</p>
+  <div class="live-stats" id="livestats" hidden>
+    <div><b id="st-servers">–</b><span>servers</span></div>
+    <div><b id="st-players">–</b><span>players linked</span></div>
+    <div><b id="st-games">–</b><span>games tracked</span></div>
+  </div>
+
+  <div class="hero-visual">
+    <div class="shot"><a href="/static/img/demo-lol.png" target="_blank" rel="noopener" title="Open full size"><img src="/static/img/demo-lol.png" alt="Example LumenBot League of Legends scoreboard" width="1200" height="958"></a></div>
+    <div class="float-card fc-2">
+      <div class="ft">🎉 PROMOTED!</div>
+      Gold I 90 LP ➜ <b>Platinum IV 15 LP</b>
+      <div class="row"><div><small>📈 LP</small><b>▲ +25 LP</b></div><div><small>🔥 Streak</small><b>4 wins</b></div></div>
+    </div>
+    <div class="float-card fc-1">
+      <div class="ft">🏆 VICTORY · Ranked Solo/Duo</div>
+      🟩 <b>Nova</b>#EUW · <b>Jinx</b> · <code style="background:#1c1c1c;padding:1px 5px;border-radius:4px">12/3/9</code> · <b>▲ +22 LP</b>
+      <div style="color:#b5bac1;margin-top:4px">╰ 🏅 Platinum IV 15 LP · 🔥 4 win streak</div>
+    </div>
+  </div>
+
+  <div class="strip">
+    <span class="chip"><span class="dot" style="background:#4892e8"></span>League of Legends</span>
+    <span class="chip"><span class="dot" style="background:#ff4655"></span>Valorant</span>
+    <span class="chip"><span class="dot" style="background:#f2f2f2"></span>Ranked, normals, ARAM, Arena &amp; more</span>
+    <span class="chip"><span class="dot" style="background:#43c778"></span>Works across multiple servers</span>
+  </div>
+</div></header>
+
+<section id="features"><div class="container">
+  <div class="sec-head">
+    <div class="kicker">Features</div>
+    <h2 class="h">Everything your squad wants to flex</h2>
+    <p class="sub">Link once and LumenBot does the rest. Nobody has to screenshot a scoreboard again.</p>
+  </div>
+  <div class="grid g3">
+    <div class="feature"><div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg></div>
+      <h3>Automatic match posts</h3><p>Finish a game and the result lands in your Discord channel within a couple of minutes. You don't need to type a command.</p></div>
+    <div class="feature"><div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></svg></div>
+      <h3>Full 10-player scoreboards</h3><p>A scoreboard image with every player: champions, items, spells, runes, damage, CS and gold. For Valorant: agents, ranks, ACS, ADR, HS% and MVPs.</p></div>
+    <div class="feature"><div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div>
+      <h3>LP, RR &amp; promotions</h3><p>Every ranked game shows exactly how much LP or RR you won or lost. It calls out 🎉 promotions, 🔥 win streaks and 🧊 losing streaks.</p></div>
+    <div class="feature"><div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg></div>
+      <h3>Server leaderboards</h3><p>See who climbed the most LP or RR this week, with ranks, winrates and KDA. Bragging rights are settled automatically.</p></div>
+    <div class="feature"><div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z"/></svg></div>
+      <h3>Only the modes you care about</h3><p>Ranked Solo/Duo and Valorant Competitive are posted by default. Admins can switch on Flex, ARAM, Arena, Unrated, Swiftplay and more, either in the dashboard or with <code style="color:#e8e8e8">/modes</code>.</p></div>
+    <div class="feature"><div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="12" width="3" height="6" rx="1"/><rect x="12" y="8" width="3" height="10" rx="1"/><rect x="17" y="5" width="3" height="13" rx="1"/></svg></div>
+      <h3>Stats on demand</h3><p><code style="color:#e8e8e8">/stats</code> shows winrate, average K/D/A, net LP, rank progress, recent form and your best game, over any time period.</p></div>
+    <div class="feature"><div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M8 15h3"/></svg></div>
+      <h3>Web dashboard</h3><p>Sign in with Discord to link and manage all your accounts, check stats and recent games, pick the post channel, choose a ⭐ featured player, and run your Twitch chat bot.</p></div>
+    <div class="feature"><div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20a6 6 0 0 1 12 0M14 20a4.5 4.5 0 0 1 7.5-3.4"/></svg></div>
+      <h3>Duo-friendly</h3><p>If you and your friends queue together, you get one shared scoreboard with everyone highlighted, not a pile of duplicate posts.</p></div>
+    <div class="feature"><div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+      <h3>Private by design</h3><p>It never reads your messages or pings anyone. Unlink at any time and your game history is deleted with it.</p></div>
+  </div>
+</div></section>
+
+<section id="showcase" class="showcase"><div class="container center">
+  <div class="sec-head">
+    <div class="kicker">Scoreboards</div>
+    <h2 class="h">Built for both of your games</h2>
+    <p class="sub">The scoreboards use champion splash art, map art, rank icons and items, and highlight your squad in gold.</p>
+  </div>
+  <div class="tabs" role="tablist">
+    <button class="tab on" data-img="/static/img/demo-lol.png">League of Legends</button>
+    <button class="tab" data-img="/static/img/demo-val.png">Valorant</button>
+  </div>
+  <div class="shot" style="max-width:1060px;margin:0 auto"><img id="showimg" src="/static/img/demo-lol.png" alt="Example scoreboard"></div>
+</div></section>
+
+<section id="games" class="games"><div class="container">
+  <div class="sec-head">
+    <div class="kicker">Mini games</div>
+    <h2 class="h">Guess the skin. <span class="grad">Stack the coins.</span></h2>
+    <p class="sub">LumenBot shows a zoomed-in skin from League or Valorant. First name the champion or weapon, then pick the right skin from four options. Every miss zooms out, and solving the daily skin earns coins for your wallet.</p>
+  </div>
+  <div class="game-shots">
+    <figure class="shot"><img src="/static/img/game-zoom.jpg" alt="A zoomed-in skin waiting to be guessed" loading="lazy"><figcaption><b>Step 1</b> · which champion is it?</figcaption></figure>
+    <div class="game-arrow" aria-hidden="true">→</div>
+    <figure class="shot"><img src="/static/img/game-reveal.jpg" alt="The skin revealed after a correct guess" loading="lazy"><figcaption><b>Step 2</b> · pick the skin · <b class="win">Solved!</b> +1 🪙</figcaption></figure>
+  </div>
+  <div class="grid g3" style="margin-top:34px">
+    <div class="feature"><div class="ficon">🎨</div><h3>Practice rounds</h3><p><code>/game skinguess</code> posts a random skin that anyone in the channel can guess. Name the champion, then pick the skin. You have 3 lives in total, then hit <b>Next skin</b> for another.</p></div>
+    <div class="feature"><div class="ficon">📅</div><h3>Daily skin</h3><p><code>/game dailyskin</code> gives everyone the same skin each day, one for League and one for Valorant. Only you can see your round, and the channel just gets your 🟥🟩 result with no spoilers.</p></div>
+    <div class="feature"><div class="ficon">🪙</div><h3>Wallet &amp; streaks</h3><p>Everyone starts with 0 coins. Each daily you solve adds 1 coin and keeps your 🔥 streak going. Spend them in the <code>/shop</code> on hints, streak freezes and titles like 🐐 The GOAT. Check it with <code>/wallet</code> and <code>/game top</code>, or on the dashboard: server coins, global coins and top guessers.</p></div>
+  </div>
+</div></section>
+
+<section id="twitch" style="padding-top:20px"><div class="container">
+  <div class="sec-head">
+    <div class="kicker">Twitch</div>
+    <h2 class="h">Streaming? <span class="grad">LumenBot talks in your chat too.</span></h2>
+    <p class="sub">Connect your Twitch channel and viewers can ask about your game without leaving the stream. It uses the League accounts you already linked, and follows whichever one you're playing on.</p>
+  </div>
+  <div class="cmd-groups tw">
+  <div class="cmd-group">
+    <div class="cmd-cards">
+      <div class="cmdc"><div class="chips"><code><b>!</b>rank</code><code><b>!</b>lastgame</code><code><b>!</b>score</code><code><b>!</b>today</code></div><p>Rank, LP and wins to the next division, your last game, and today's wins and losses in 🟦 and 🟥 across all your accounts.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>bans</code><code><b>!</b>runes</code><code><b>!</b>autofills</code></div><p>Live game info: bans, your runes, and who's off their main role.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>vs</code><code><b>!</b>with</code><code><b>!</b>as</code><code><b>!</b>opgg</code></div><p>Head-to-head records, champion stats and op.gg links.</p></div>
+      <div class="cmdc"><div class="chips"><code>Lobby info</code><span class="cbadge">Auto</span></div><p>When you load into a game on stream: the lobby's average rank, pros and streamers in your game (live or not), and likely autofills.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>addcom</code><code><b>!</b>editcom</code><code><b>!</b>delcom</code><code><b>!</b>addtimer</code></div><p>You and your mods make your own commands and timed messages from chat, with random picks and numbers like <code>{pick:a|b}</code> and <code>{rand:1-100}</code>.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>playsound</code><span class="cbadge">OBS</span></div><p>Viewers set off a jumpscare: a random sound plays on your stream through a LumenBot browser source in OBS.</p></div>
+    </div>
+  </div>
+</div>
+  <div class="cta-row" style="margin-top:26px"><a class="btn btn-twitch" href="/twitch"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M4.3 2 3 5.5V20h5v2.5h2.8L13.3 20h4L22 15.3V2H4.3Zm15.9 12.4-2.9 2.9h-4.7l-2.5 2.5v-2.5H6.2V3.8h14v10.6ZM17.3 7.3h-1.8v5.1h1.8V7.3Zm-4.9 0h-1.8v5.1h1.8V7.3Z"/></svg>Add to Twitch</a><a class="btn btn-ghost" href="/twitch#commands">All Twitch commands →</a></div>
+</div></section>
+
+<section id="how"><div class="container">
+  <div class="sec-head">
+    <div class="kicker">How it works</div>
+    <h2 class="h">Up and running in a minute</h2>
+  </div>
+  <div class="grid g4 steps">
+    <div class="step"><h3>Add LumenBot</h3><p>Invite the bot to your Discord server with one click.</p></div>
+    <div class="step"><h3>Pick a channel</h3><p>Run <code>/setchannel</code> or choose one in the dashboard.</p></div>
+    <div class="step"><h3>Link your accounts</h3><p>Use <code>/link</code> or the dashboard, then set one of 3 free profile icons in League to prove it's yours.</p></div>
+    <div class="step"><h3>Go play</h3><p>Every game you finish gets posted automatically. GG.</p></div>
+  </div>
+</div></section>
+
+<section id="commands" style="padding-top:20px"><div class="container">
+  <div class="sec-head">
+    <div class="kicker">Commands</div>
+    <h2 class="h">Everything is a slash away</h2>
+  </div>
+  <div class="cmd-groups">
+  <div class="cmd-group">
+    <div class="cg-head"><span class="cg-icon">📈</span><div><h3>Tracking</h3><p>Link once and every game is recorded.</p></div></div>
+    <div class="cmd-cards">
+      <div class="cmdc"><div class="chips"><code><b>/</b>link lol</code><code><b>/</b>link valorant</code></div><p>Link your Riot accounts, smurfs included (up to 5 per game). League accounts get a quick profile-icon check, and extra accounts are added on the dashboard. Your last games are imported straight away.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>/</b>lastgame</code></div><p>Post the full scoreboard of your (or a friend's) most recent game.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>/</b>stats</code></div><p>Winrate, K/D/A, net LP or RR, rank progress, form and best game, for 24h, 7d, 30d or all time.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>/</b>recent</code></div><p>Your last 10 games at a glance.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>/</b>leaderboard</code></div><p>Rank the server by LP or RR gained.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>/</b>accounts</code><code><b>/</b>main</code><code><b>/</b>unlink</code></div><p>See what's linked, pick your ⭐ main account, or remove one along with its stored data.</p></div>
+    </div>
+  </div>
+  <div class="cmd-group">
+    <div class="cg-head"><span class="cg-icon">⚙️</span><div><h3>Server setup</h3><p>For admins. You can do all of it from the dashboard too.</p></div></div>
+    <div class="cmd-cards">
+      <div class="cmdc"><div class="chips"><code><b>/</b>setchannel</code><span class="cbadge">Admin</span></div><p>Choose where match posts go. Pick a ⭐ featured player in the dashboard to post only their games.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>/</b>modes</code><span class="cbadge">Admin</span></div><p>Choose which game modes get posted (default: Ranked Solo/Duo and Competitive).</p></div>
+    </div>
+  </div>
+  <div class="cmd-group">
+    <div class="cg-head"><span class="cg-icon">🎨</span><div><h3>Mini games</h3><p>Guess skins, earn coins, climb the leaderboard.</p></div></div>
+    <div class="cmd-cards">
+      <div class="cmdc"><div class="chips"><code><b>/</b>game skinguess</code></div><p>Name the champion or weapon from a zoomed-in picture, then pick the right skin from 4 options. Anyone can join in.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>/</b>game dailyskin</code></div><p>Solve today's skin for +1 🪙. There's one for each game every day, and it resets at midnight UTC.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>/</b>shop</code></div><p>Spend coins on 💡 hint tokens, 🧊 streak freezes and 🏷️ titles. It's all buttons, with no typing.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>/</b>wallet</code><code><b>/</b>game top</code></div><p>Your coins, daily streak and solves, plus the server's richest players.</p></div>
+    </div>
+  </div>
+</div>
+</div></section>
+
+<section style="padding-top:30px"><div class="container">
+  <div class="cta-band">
+    <h2>Ready to watch your squad climb?</h2>
+    <p>Add LumenBot, link your accounts, and let the scoreboards do the talking.</p>
+    <div class="cta-row" style="margin:0">
+      <a class="btn btn-gold invite" href="https://discord.com/oauth2/authorize?client_id=1581758488013439149&scope=bot+applications.commands&permissions=19456">Add to Discord</a>
+      <a class="btn btn-twitch" href="/twitch"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M4.3 2 3 5.5V20h5v2.5h2.8L13.3 20h4L22 15.3V2H4.3Zm15.9 12.4-2.9 2.9h-4.7l-2.5 2.5v-2.5H6.2V3.8h14v10.6ZM17.3 7.3h-1.8v5.1h1.8V7.3Zm-4.9 0h-1.8v5.1h1.8V7.3Z"/></svg>Add to Twitch</a>
+      <a class="btn btn-ghost" href="/signup">Sign up with Discord</a>
+    </div>
+  </div>
+</div></section>
+
+<footer class="site"><div class="container">
+  <div>
+    <a href="/" class="logo"><span class="logo-mark"></span><span>Lumen<b>Bot</b></span></a>
+    <div class="legal">LumenBot isn’t endorsed by Riot Games and doesn’t reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, League of Legends and Valorant are trademarks or registered trademarks of Riot Games, Inc.</div>
+  </div>
+  <div class="links"><a href="/dashboard">Dashboard</a><a href="/twitch">Twitch</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></div>
+</div></footer>
+
+<script>
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('on'));
+  t.classList.add('on');
+  document.getElementById('showimg').src = t.dataset.img;
+}));
+</script>
+<script>
+fetch('/api/stats').then((r) => r.json()).then((s) => {
+  const fmt = (n) => Number(n).toLocaleString();
+  document.getElementById('st-servers').textContent = fmt(s.servers);
+  document.getElementById('st-players').textContent = fmt(s.players);
+  document.getElementById('st-games').textContent = fmt(s.games);
+  document.getElementById('livestats').hidden = false;
+}).catch(() => {});
+</script>
+</body>
+</html>

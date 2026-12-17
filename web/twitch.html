@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LumenBot for Twitch</title>
+<meta name="description" content="Add LumenBot to your Twitch chat: !rank, !lastgame, !runes, !bans, !vs and more for League of Legends streamers.">
+<link rel="icon" href="/static/img/lumen-icon.png">
+<link rel="stylesheet" href="/static/site.css?v=1797541331">
+</head>
+<body>
+<nav class="nav"><div class="container">
+  <a href="/" class="logo"><span class="logo-mark"></span><span>Lumen<b>Bot</b></span></a>
+  <div class="nav-links">
+    <a class="hide-sm" href="#setup">Setup</a>
+    <a class="hide-sm" href="#commands">Commands</a>
+    <a href="/dashboard">Dashboard</a>
+    <a class="btn btn-gold btn-sm invite" href="https://discord.com/oauth2/authorize?client_id=1581758488013439149&scope=bot+applications.commands&permissions=19456">Add to Discord</a>
+  </div>
+</div></nav>
+
+<header class="hero tw-hero"><div class="container">
+  <span class="eyebrow"><i></i>For League of Legends streamers</span>
+  <h1 class="title">LumenBot in your<br><span class="grad">Twitch chat.</span></h1>
+  <p class="lead">Viewers type <code>!rank</code>, <code>!runes</code> or <code>!vs</code> and LumenBot answers straight away with your live game, rank, last match and more. It uses the League accounts you already linked on Discord, and follows whichever one you're playing on.</p>
+  <div class="cta-row">
+    <a class="btn btn-twitch" id="connect-top" href="/twitch/connect"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M4.3 2 3 5.5V20h5v2.5h2.8L13.3 20h4L22 15.3V2H4.3Zm15.9 12.4-2.9 2.9h-4.7l-2.5 2.5v-2.5H6.2V3.8h14v10.6ZM17.3 7.3h-1.8v5.1h1.8V7.3Zm-4.9 0h-1.8v5.1h1.8V7.3Z"/></svg>Add to Twitch</a>
+    <a class="btn btn-ghost" href="#commands">See the commands ↓</a>
+  </div>
+  <p class="note">Free · No permissions on your Twitch account · Turn it off any time</p>
+</div></header>
+
+<section id="setup" style="padding-top:10px"><div class="container tw-wrap">
+  <div id="msg"></div>
+
+  <div class="card tw-card">
+    <h2 class="tw-h">Connect your channel</h2>
+    <p class="tw-sub">Three steps. The ticks update as you go.</p>
+    <ol class="tw-steps" id="steps">
+      <li id="s1"><span class="tick"></span><div><b>Sign in with Discord</b><p>LumenBot knows you by your Discord account. <a href="/login?next=/twitch">Sign in</a></p></div></li>
+      <li id="s2"><span class="tick"></span><div><b>Link your League account</b><p>Run <code>/link lol</code> in any Discord server with LumenBot, or use the <a href="/dashboard">dashboard</a>.</p></div></li>
+      <li id="s3"><span class="tick"></span><div><b>Connect Twitch</b><p>Sign in with Twitch so LumenBot knows which channel is yours. It asks for <b>no permissions</b>.</p></div></li>
+    </ol>
+    <div id="panel"></div>
+  </div>
+
+  <div class="grid g3 tw-req">
+    <div class="feature"><div class="ficon">✅</div><h3>What you need</h3><p>A Twitch channel, a Discord account and a League of Legends account linked to LumenBot. That's it: no downloads and no extensions.</p></div>
+    <div class="feature"><div class="ficon">🛡️</div><h3>Make the bot a mod</h3><p>Type <code>/mod <span class="botname">LumenBot</span></code> in your chat. It isn't required, but it lets the bot reply faster and keeps it clear of chat slow mode and follower-only rules.</p></div>
+    <div class="feature"><div class="ficon">🔒</div><h3>What we store</h3><p>Your Twitch user id and name, plus which League account to use. We never get access to your Twitch account, stream key or messages. <a href="/privacy">Privacy</a></p></div>
+  </div>
+</div></section>
+
+<section id="commands" style="padding-top:20px"><div class="container">
+  <div class="sec-head">
+    <div class="kicker">Chat commands</div>
+    <h2 class="h">What your viewers can type</h2>
+    <p class="sub">Anyone in chat can use these. Each command has a short cooldown so chat can't spam the bot.</p>
+  </div>
+  <div class="cmd-groups tw">
+  <div class="cmd-group">
+    <div class="cg-head"><span class="cg-icon">📈</span><div><h3>Rank &amp; profile</h3><p>Works any time, in or out of a game.</p></div></div>
+    <div class="cmd-cards">
+      <div class="cmdc"><div class="chips"><code><b>!</b>rank</code><code><b>!</b>elo <i>[Name#TAG]</i></code></div><p>Your current rank, LP and winrate, plus how many wins to the next division. Add a Riot ID to look up someone else.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>lastgame</code></div><p>Your last ranked game: champion, K/D/A, CS, result and LP gained or lost.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>score</code></div><p>Wins, losses and net LP over the last 12 hours.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>today</code></div><p>Today's games as 🟦 wins and 🟥 losses, with the W/L record and winrate.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>mmr</code></div><p>A rough MMR estimate from the ranks in your recent games. It's an estimate: Riot doesn't share real MMR.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>cutoff</code></div><p>LP needed for Grandmaster and Challenger on your server right now.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>opgg <i>[Name#TAG]</i></code></div><p>A link to your op.gg profile, or someone else's if you add their Riot ID.</p></div>
+    </div>
+  </div>
+  <div class="cmd-group">
+    <div class="cg-head"><span class="cg-icon">🎮</span><div><h3>Live game</h3><p>Answers while you're in a game.</p></div></div>
+    <div class="cmd-cards">
+      <div class="cmdc"><div class="chips"><code><b>!</b>bans</code></div><p>The champions banned in the game you're playing right now.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>runes</code></div><p>Your keystone and rune trees in the current game.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>average</code><code><b>!</b>avg</code></div><p>The average rank of both teams in your current game.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>autofills</code></div><p>Who in your game is likely off their main role. Mains come from recent ranked games, and lanes are guessed from champions and Smite.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>pros</code><span class="cbadge">Soon</span></div><p>Pro players in your current game. This needs a pro list, which is still being built.</p></div>
+    </div>
+  </div>
+  <div class="cmd-group">
+    <div class="cg-head"><span class="cg-icon">⚔️</span><div><h3>Head to head</h3><p>Checks your last 20 games.</p></div></div>
+    <div class="cmd-cards">
+      <div class="cmdc"><div class="chips"><code><b>!</b>vs <i>Name#TAG</i></code></div><p>Your record against a player.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>with <i>Name#TAG</i></code></div><p>Your record when you're on the same team as a player.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>as <i>Champion</i></code></div><p>Your games, winrate and K/D/A on a champion.</p></div>
+    </div>
+  </div>
+  <div class="cmd-group">
+    <div class="cg-head"><span class="cg-icon">⚡</span><div><h3>Automatic &amp; help</h3><p></p></div></div>
+    <div class="cmd-cards">
+      <div class="cmdc"><div class="chips"><code>Lobby info</code><span class="cbadge">Auto</span></div><p>When you load into a game while you're live, LumenBot posts the lobby's average rank, the pros and streamers in your game (from <a href="https://lolpros.gg" target="_blank" rel="noopener">lolpros.gg</a>, with 🟣 for anyone live right now), and who's likely autofilled. Turn it off above.</p></div>
+      <div class="cmdc"><div class="chips"><code>Game results</code><span class="cbadge">Auto</span></div><p>When your ranked or normal game ends, LumenBot posts it in chat: win or loss, champion and role, K/D/A, KP, damage, CS or vision, length and LP. Turn it off above.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>lumen</code><code><b>!</b>commands</code></div><p>A short list of every command.</p></div>
+    </div>
+  </div>
+  <div class="cmd-group">
+    <div class="cg-head"><span class="cg-icon">🛠️</span><div><h3>Your own commands</h3><p>You and your mods only. Also on the dashboard, where your mods can help manage everything once they verify with Twitch.</p></div></div>
+    <div class="cmd-cards">
+      <div class="cmdc"><div class="chips"><code><b>!</b>addcom <i>!name reply</i></code></div><p>Add a custom command, e.g. <code>!addcom !gank {user} stole Baron for {rand:150-1500} gold!</code></p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>editcom <i>!name reply</i></code><code><b>!</b>delcom <i>!name</i></code></div><p>Change a command's reply, or delete it.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>playsound <i>[number]</i></code><span class="cbadge">OBS</span></div><p>Plays a random jumpscare sound on stream, with a pop-up saying who did it. Add your overlay link to OBS as a Browser source, then pick who can use it and the cooldown on the dashboard.</p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>addtimer <i>minutes message</i></code></div><p>Post a message on a schedule while chat is active, e.g. <code>!addtimer 15 Follow so you never miss a game 💜</code> (5–240 minutes).</p></div>
+      <div class="cmdc"><div class="chips"><code><b>!</b>timers</code><code><b>!</b>deltimer <i>number</i></code></div><p>List your timed messages with their numbers, or delete one.</p></div>
+      <div class="cmdc"><div class="chips"><code>{user}</code><code>{touser}</code><code>{pick:a|b|c}</code><code>{rand:1-100}</code></div><p>Variables: who typed it, who they named, a random option, a random number. Also <code>{rank}</code> <code>{riotid}</code> <code>{opgg}</code> <code>{count}</code>.</p></div>
+    </div>
+  </div>
+</div>
+  <p class="tiny" style="margin-top:14px">About <code>!autofills</code>: Riot's live-game data doesn't say who plays which lane, so lanes are a best guess. The first check in a game can take about a minute, and the bot posts the answer when it's ready.</p>
+</div></section>
+
+<footer class="site"><div class="container">
+  <div>
+    <a href="/" class="logo"><span class="logo-mark"></span><span>Lumen<b>Bot</b></span></a>
+    <div class="legal">LumenBot isn’t endorsed by Riot Games or Twitch. League of Legends is a trademark of Riot Games, Inc. Twitch is a trademark of Twitch Interactive, Inc.</div>
+  </div>
+  <div class="links"><a href="/">Home</a><a href="/dashboard">Dashboard</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></div>
+</div></footer>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const q = new URLSearchParams(location.search);
+const notes = {
+  'error=setup': ['info', 'Twitch isn’t switched on yet. The bot owner still needs to finish setting it up.'],
+  'error=denied': ['err', 'Twitch sign-in was cancelled. Try again whenever you’re ready.'],
+  'error=login': ['err', 'Something went wrong talking to Twitch. Please try again.'],
+  'error=owner': ['err', 'Only the bot owner can do that.'],
+  'error=banned': ['err', 'This Twitch channel has been blocked from LumenBot.'],
+  'connected=1': ['ok', 'Your Twitch channel is connected. 🎉'],
+  'bot=connected': ['ok', 'The bot account is logged in. It joins chats within a few seconds.'],
+};
+function flash(kind, text) { $('#msg').innerHTML = `<div class="alert ${kind}">${text}</div>`; }
+for (const [k, v] of q) if (notes[`${k}=${v}`]) flash(...notes[`${k}=${v}`]);
+if (q.toString()) history.replaceState(null, '', '/twitch');
+
+async function post(body) {
+  const r = await fetch('/api/twitch', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-LumenBot': '1' }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || 'Something went wrong.');
+  return d;
+}
+function tick(id, done) { $(id).classList.toggle('done', !!done); }
+
+async function load() {
+  const d = await fetch('/api/twitch').then(r => r.json());
+  document.querySelectorAll('.botname').forEach(e => e.textContent = d.bot_login || 'LumenBot');
+  const link = d.link, accs = d.accounts || [];
+  tick('#s1', d.signed_in); tick('#s2', accs.length); tick('#s3', link);
+  const p = $('#panel');
+  p.innerHTML = '';                                   // redraw from scratch on every reload
+  if (!d.ready && !q.get('error')) {
+    p.innerHTML = `<div class="alert info">Twitch support is being set up by the bot owner. You can link your accounts now, and connecting opens up once it's ready.</div>`;
+  }
+  if (!d.signed_in) {
+    p.innerHTML += `<a class="btn btn-twitch" href="/login?next=/twitch">Sign in with Discord to start</a>`;
+  } else if (!link) {
+    p.innerHTML += `<a class="btn btn-twitch" href="/twitch/connect"${d.ready ? '' : ' aria-disabled="true"'}>Connect Twitch</a>`;
+  } else {
+    const opts = accs.map(a => `<option value="${esc(a.puuid)}" ${a.puuid === link.puuid ? 'selected' : ''}>${esc(a.name)} · ${esc(a.region.toUpperCase())}</option>`).join('');
+    p.innerHTML += `
+      <div class="tw-linked">
+        <div class="tw-row"><span>Channel</span><b><a href="https://twitch.tv/${esc(link.login)}" target="_blank" rel="noopener">twitch.tv/${esc(link.login)}</a></b>
+          <em class="pill ${link.enabled && link.joined ? 'on' : ''}">${!link.enabled ? 'Paused' : link.joined ? 'In chat' : 'Joining…'}</em></div>
+        <div class="tw-row"><span>League account</span>${accs.length
+          ? `<select id="acc" class="in">${link.puuid ? '' : '<option value="">Pick an account…</option>'}${opts}</select>`
+          : `<b class="dim">Link one with <code>/link lol</code> first</b>`}</div>
+        <div class="tw-row"><span>Bot in chat</span><label class="switch"><input type="checkbox" id="en" ${link.enabled ? 'checked' : ''}><i></i></label></div>
+        <div class="tw-row"><span>Lobby info at game start</span><label class="switch"><input type="checkbox" id="lob" ${link.lobby ? 'checked' : ''}><i></i></label></div>
+        <div class="tw-row"><span>Post game results</span><label class="switch"><input type="checkbox" id="res" ${link.results ? 'checked' : ''}><i></i></label></div>
+        ${link.enabled && !link.puuid ? '<div class="alert info" style="margin:6px 0 0">Pick a League account so the commands know whose games to show.</div>' : ''}
+        ${accs.length > 1 ? '<p class="muted" style="font-size:13px;margin:6px 0 0">You have several accounts linked: LumenBot follows whichever one you’re in a game on (or played on last). The one picked here is the fallback, and <code>!today</code> covers all of them.</p>' : ''}
+        <div class="cta-row" style="margin:16px 0 0;justify-content:flex-start">
+          <a class="btn btn-ghost btn-sm" href="/twitch/connect">Switch Twitch channel</a>
+          <button class="btn btn-danger btn-sm" id="unlink">Disconnect</button>
+        </div>
+      </div>`;
+    $('#acc')?.addEventListener('change', e => e.target.value && act({ action: 'account', puuid: e.target.value }, 'League account saved.'));
+    $('#en').addEventListener('change', e => act({ action: 'enable', enabled: e.target.checked }, e.target.checked ? 'LumenBot is joining your chat.' : 'LumenBot left your chat.'));
+    $('#lob').addEventListener('change', e => act({ action: 'lobby', enabled: e.target.checked }, e.target.checked ? 'Lobby info will be posted when you start a game on stream.' : 'Lobby info turned off.'));
+    $('#res').addEventListener('change', e => act({ action: 'results', enabled: e.target.checked }, e.target.checked ? 'Game results will be posted in your chat.' : 'Game results turned off.'));
+    $('#unlink').addEventListener('click', () => confirm('Disconnect your Twitch channel? LumenBot will leave your chat.') && act({ action: 'unlink' }, 'Twitch channel disconnected.'));
+  }
+}
+async function act(body, okText) {
+  try { await post(body); flash('ok', okText); } catch (e) { flash('err', esc(e.message)); }
+  setTimeout(load, body.action === 'enable' ? 1500 : 0);
+}
+load().catch(() => flash('err', 'Couldn’t load your Twitch settings. Refresh to try again.'));
+</script>
+</body>
+</html>

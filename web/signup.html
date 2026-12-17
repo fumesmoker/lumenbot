@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign up · LumenBot</title>
+<link rel="icon" href="/static/img/lumen-icon.png">
+<link rel="stylesheet" href="/static/site.css?v=1797541331">
+</head>
+<body>
+<nav class="nav"><div class="container">
+  <a href="/" class="logo"><span class="logo-mark"></span><span>Lumen<b>Bot</b></span></a>
+  <div class="nav-links"><a href="/">← Back to home</a></div>
+</div></nav>
+
+<main class="auth-wrap">
+  <div class="auth">
+    <div class="logo-mark"></div>
+    <h1>Join LumenBot</h1>
+    <p class="s">Sign up or sign in with Discord. No new password to remember, and it takes one click.</p>
+    <div id="msg"></div>
+    <a class="btn btn-discord" id="go" href="/login">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.6 1.3a18.4 18.4 0 0 0-5.6 0L8.6 3a19.7 19.7 0 0 0-4.9 1.4C.6 9 0 13.6.3 18.1a19.9 19.9 0 0 0 6 3l1.3-2.1a12.9 12.9 0 0 1-2-1l.5-.4a14.2 14.2 0 0 0 12.2 0l.5.4c-.6.4-1.3.7-2 1l1.3 2.1a19.8 19.8 0 0 0 6-3c.5-5.2-.8-9.8-3.8-13.7ZM8.5 15.4c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Zm7 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Z"/></svg>
+      Continue with Discord
+    </a>
+    <ul class="perm">
+      <li><svg class="y" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Your Discord username and avatar</li>
+      <li><svg class="y" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Which of your servers LumenBot is in, so you can manage them</li>
+      <li><svg class="n" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6 6 18M6 6l12 12"/></svg>Never your messages, email or password</li>
+    </ul>
+    <p class="fine">By continuing you agree to the <a href="/terms">Terms of Service</a> and <a href="/privacy">Privacy Policy</a>.</p>
+  </div>
+</main>
+
+<script>
+const err = new URLSearchParams(location.search).get('error');
+const msgs = {
+  denied: ['err', 'Sign-in was cancelled. Try again whenever you’re ready.'],
+  login: ['err', 'Something went wrong talking to Discord. Please try again.'],
+  setup: ['info', 'Sign-in isn’t switched on yet. The bot owner still needs to finish setting it up.'],
+  banned: ['err', 'This account has been blocked from LumenBot.'],
+};
+const box = document.getElementById('msg');
+if (msgs[err]) box.innerHTML = `<div class="alert ${msgs[err][0]}">${msgs[err][1]}</div>`;
+fetch('/api/config').then(r => r.json()).then(c => {
+  if (!c.login_ready && !err) box.innerHTML = `<div class="alert info">${msgs.setup[1]}</div>`;
+}).catch(() => {});
+</script>
+</body>
+</html>

@@ -1,0 +1,830 @@
+"""LumenBot website: landing page, Discord sign-in and the dashboard API.
+
+Runs inside the bot process (so it shares the database and the live Discord connection)
+on 127.0.0.1, with Caddy in front of it for HTTPS.
+"""
+import asyncio
+import json
+import logging
+import os
+import re
+import secrets
+import time
+from pathlib import Path
+from urllib.parse import urlencode
+
+import aiohttp
+from aiohttp import web
+
+from embeds import GAME_NAMES, UNIT, kda, row
+from lol import PLATFORM_TO_REGION
+from modes import MODES
+from catalog import title_text
+from valorant import REGIONS as VAL_REGIONS
+
+log = logging.getLogger("lumenbot.web")
+
+WEB_DIR = Path(__file__).parent / "web"
+COOKIE = "lb_session"
+STATE_COOKIE = "lb_state"
+NEXT_COOKIE = "lb_next"
+TWITCH_STATE_COOKIE = "lb_tw_state"
+TWITCH_AUTHORIZE = "https://id.twitch.tv/oauth2/authorize"
+from twitch_cmds import TW_LIMITS, check_custom, check_timer   # one set of rules for the dashboard and for !addcom in chat
+DISCORD_API = "https://discord.com/api/v10"
+MANAGE_GUILD, ADMINISTRATOR = 0x20, 0x8
+
+
+def redirect(url: str) -> web.Response:
+    return web.Response(status=302, headers={"Location": url})
+
+
+class Web:
+    def __init__(self, bot, *, link_account, link_error, current_rank, start_link_check=None, finish_link_check=None):
+        self.bot = bot
+        self.db = bot.db
+        self.link_account = link_account
+        self.start_link_check = start_link_check
+        self.finish_link_check = finish_link_check
+        self.LinkError = link_error
+        self.current_rank = current_rank
+        self.client_id = os.getenv("DISCORD_CLIENT_ID", "")
+        self.client_secret = os.getenv("DISCORD_CLIENT_SECRET", "")
+        self.public_url = os.getenv("PUBLIC_URL", "").rstrip("/")
+        self._tw_test: dict[int, float] = {}
+        self._cooldown: dict[int, float] = {}
+        self._names: dict[tuple[int, int], tuple[str, float]] = {}
+        self._stats: dict = {}
+        self._stats_at = 0.0
+
+    # ---------------- helpers ----------------
+    @property
+    def login_ready(self) -> bool:
+        return bool(self.client_id and self.client_secret and self.public_url)
+
+    @property
+    def redirect_uri(self) -> str:
+        return f"{self.public_url}/auth/callback"
+
+    def invite_url(self) -> str:
+        return (f"https://discord.com/oauth2/authorize?client_id={self.client_id}"
+                "&scope=bot+applications.commands&permissions=19456")
+
+    def session(self, request):
+        s = self.db.get_session(request.cookies.get(COOKIE))
+        if s and self.db.is_banned("user", s["discord_id"]):
+            return None
+        return s
+
+    def require_session(self, request):
+        s = self.session(request)
+        if not s:
+            raise web.HTTPUnauthorized(text='{"error":"Please sign in again."}', content_type="application/json")
+        return s
+
+    @staticmethod
+    def require_csrf(request):
+        if request.headers.get("X-LumenBot") != "1":
+            raise web.HTTPForbidden(text='{"error":"Bad request."}', content_type="application/json")
+
+    def guild_for(self, s, gid: str):
+        """The guild only if the signed-in user is in it and the bot is too."""
+        g = next((g for g in s["guilds"] if g["id"] == gid), None)
+        live = self.bot.get_guild(int(gid)) if gid.isdigit() else None
+        if not g or not live:
+            raise web.HTTPNotFound(text='{"error":"Server not found."}', content_type="application/json")
+        return g, live
+
+    @staticmethod
+    def page(name: str):
+        return web.FileResponse(WEB_DIR / name)
+
+    # ---------------- pages ----------------
+    async def index(self, request):
+        return self.page("index.html")
+
+    async def signup(self, request):
+        if self.session(request):
+            raise web.HTTPFound("/dashboard")
+        return self.page("signup.html")
+
+    async def dashboard(self, request):
+        if not self.session(request):
+            raise web.HTTPFound("/signup")
+        return self.page("dashboard.html")
+
+    async def terms(self, request):
+        return self.page("terms.html")
+
+    async def privacy(self, request):
+        return self.page("privacy.html")
+
+    async def config(self, request):
+        return web.json_response({"invite_url": self.invite_url(), "login_ready": self.login_ready})
+
+    def stats(self) -> dict:
+        """Public counters for the landing page (cached for a minute)."""
+        now = time.time()
+        if now - self._stats_at > 60 or not self._stats:
+            c = self.db.conn
+            self._stats = {
+                "servers": len(self.bot.guilds),
+                "players": c.execute("SELECT COUNT(DISTINCT discord_id) FROM accounts").fetchone()[0],
+                "games": c.execute("SELECT COUNT(DISTINCT game || match_id) FROM matches").fetchone()[0],
+            }
+            self._stats_at = now
+        return self._stats
+
+    async def api_stats(self, request):
+        resp = web.json_response(self.stats())
+        resp.headers["Cache-Control"] = "public, max-age=60"
+        return resp
+
+    # ---------------- Discord sign-in ----------------
+    async def login(self, request):
+        if not self.login_ready:
+            raise web.HTTPFound("/signup?error=setup")
+        state = secrets.token_urlsafe(24)
+        url = "https://discord.com/oauth2/authorize?" + urlencode({
+            "client_id": self.client_id, "response_type": "code", "redirect_uri": self.redirect_uri,
+            "scope": "identify guilds", "state": state, "prompt": "none"})
+        resp = redirect(url)
+        resp.set_cookie(STATE_COOKIE, state, max_age=600, httponly=True, secure=True, samesite="Lax")
+        nxt = request.query.get("next", "")
+        if nxt in ("/twitch", "/dashboard"):
+            resp.set_cookie(NEXT_COOKIE, nxt, max_age=600, httponly=True, secure=True, samesite="Lax")
+        return resp
+
+    async def callback(self, request):
+        code, state = request.query.get("code"), request.query.get("state")
+        if not code or not state or state != request.cookies.get(STATE_COOKIE):
+            raise web.HTTPFound("/signup?error=denied")
+        s = self.bot.session
+        try:
+            async with s.post(f"{DISCORD_API}/oauth2/token", data={
+                    "client_id": self.client_id, "client_secret": self.client_secret,
+                    "grant_type": "authorization_code", "code": code, "redirect_uri": self.redirect_uri}) as r:
+                tok = await r.json()
+                if r.status != 200:
+                    log.warning("OAuth token exchange failed: %s %s", r.status, tok.get("error"))
+                    raise web.HTTPFound("/signup?error=login")
+            auth = {"Authorization": f"Bearer {tok['access_token']}"}
+            async with s.get(f"{DISCORD_API}/users/@me", headers=auth) as r:
+                me = await r.json()
+            async with s.get(f"{DISCORD_API}/users/@me/guilds", headers=auth) as r:
+                guilds = await r.json() if r.status == 200 else []
+        except aiohttp.ClientError:
+            raise web.HTTPFound("/signup?error=login")
+
+        # Keep only servers LumenBot is in: we never store the rest of someone's server list.
+        mine = []
+        for g in guilds:
+            if self.bot.get_guild(int(g["id"])) is None:
+                continue
+            perms = int(g.get("permissions", 0))
+            mine.append({"id": g["id"], "name": g["name"], "icon": g.get("icon"),
+                         "manage": bool(g.get("owner") or perms & MANAGE_GUILD or perms & ADMINISTRATOR)})
+        token = secrets.token_urlsafe(32)
+        if self.db.is_banned("user", me["id"]):
+            raise web.HTTPFound("/signup?error=banned")
+        self.db.create_session(token, int(me["id"]), me.get("global_name") or me["username"], me.get("avatar"), mine)
+        nxt = request.cookies.get(NEXT_COOKIE)
+        resp = redirect(nxt if nxt in ("/twitch", "/dashboard") else "/dashboard")
+        resp.set_cookie(COOKIE, token, max_age=7 * 86400, httponly=True, secure=True, samesite="Lax")
+        resp.del_cookie(STATE_COOKIE)
+        resp.del_cookie(NEXT_COOKIE)
+        return resp
+
+    # ---------------- Twitch ----------------
+    async def twitch_page(self, request):
+        return self.page("twitch.html")
+
+    @property
+    def twitch_redirect_uri(self) -> str:
+        return f"{self.public_url}/twitch/callback"
+
+    def _twitch_authorize(self, kind: str, scope: str) -> web.Response:
+        auth = self.bot.twitch_auth
+        if not auth or not auth.configured or not self.public_url:
+            raise web.HTTPFound("/twitch?error=setup")
+        state = f"{kind}.{secrets.token_urlsafe(24)}"
+        params = {"client_id": auth.client_id, "redirect_uri": self.twitch_redirect_uri, "response_type": "code",
+                  "scope": scope, "state": state}
+        if kind == "bot":
+            params["force_verify"] = "true"      # make sure the right (bot) Twitch account is picked
+        resp = redirect(f"{TWITCH_AUTHORIZE}?{urlencode(params)}")
+        resp.set_cookie(TWITCH_STATE_COOKIE, state, max_age=600, httponly=True, secure=True, samesite="Lax")
+        return resp
+
+    async def twitch_connect(self, request):
+        """A streamer connects their own channel (identity only, no permissions)."""
+        if not self.session(request):
+            raise web.HTTPFound("/login?next=/twitch")
+        return self._twitch_authorize("streamer", "")
+
+    async def twitch_mod_login(self, request):
+        """A Twitch mod proves which channels they moderate (read-only scope), to manage LumenBot there."""
+        if not self.session(request):
+            raise web.HTTPFound("/login?next=/dashboard")
+        return self._twitch_authorize("mod", "user:read:moderated_channels")
+
+    async def twitch_bot_login(self, request):
+        """The bot owner logs LumenBot's Twitch account in once, so it can read and send chat."""
+        s = self.session(request)
+        if not s:
+            raise web.HTTPFound("/login?next=/twitch")
+        if s["discord_id"] not in self.bot.owner_ids:
+            raise web.HTTPFound("/twitch?error=owner")
+        return self._twitch_authorize("bot", "chat:read chat:edit")
+
+    async def twitch_callback(self, request):
+        code, state = request.query.get("code"), request.query.get("state", "")
+        s = self.session(request)
+        if not code or not state or state != request.cookies.get(TWITCH_STATE_COOKIE) or not s:
+            raise web.HTTPFound("/twitch?error=denied")
+        kind = state.split(".", 1)[0]
+        auth = self.bot.twitch_auth
+        try:
+            tok = await auth.exchange_code(code, self.twitch_redirect_uri)
+            user = await auth.whoami(tok["access_token"])
+            modded = await auth.moderated_channels(tok["access_token"], user["id"]) if kind == "mod" else []
+        except (RuntimeError, aiohttp.ClientError) as ex:
+            log.warning("Twitch sign-in failed: %s", ex)
+            raise web.HTTPFound("/twitch?error=login")
+        if kind == "bot":
+            if s["discord_id"] not in self.bot.owner_ids:
+                raise web.HTTPFound("/twitch?error=owner")
+            auth.save_bot(tok, user["login"], user["id"])
+            if self.bot.twitch and self.bot.twitch.ws and not self.bot.twitch.ws.closed:
+                await self.bot.twitch.ws.close()      # reconnect as the new bot account
+            done = "/twitch?bot=connected"
+        elif kind == "mod":
+            if self.db.is_banned("twitch", user["id"]):
+                raise web.HTTPFound("/dashboard?moderror=banned")
+            self.db.mod_access_save(s["discord_id"], user["id"], user["login"], [c["broadcaster_id"] for c in modded])
+            n = len(self.db.modded_links(s["discord_id"]))
+            log.info("Mod access verified for %s (%s): %d LumenBot channels", s["discord_id"], user["login"], n)
+            done = f"/dashboard?modverified={n}"
+        else:
+            if self.db.is_banned("twitch", user["id"]):
+                raise web.HTTPFound("/twitch?error=banned")
+            self.db.twitch_connect(s["discord_id"], user["id"], user["login"])
+            accs = self.db.lol_accounts_of(s["discord_id"])
+            link = self.db.twitch_get(s["discord_id"])
+            if len(accs) == 1 and not link["puuid"]:
+                self.db.twitch_set_account(s["discord_id"], accs[0])
+            await self.bot.sync_twitch()
+            done = "/twitch?connected=1"
+        resp = redirect(done)
+        resp.del_cookie(TWITCH_STATE_COOKIE)
+        return resp
+
+    async def api_twitch(self, request):
+        s = self.session(request)
+        auth, chat = self.bot.twitch_auth, self.bot.twitch
+        b = auth.bot if auth else None
+        data = {
+            "signed_in": bool(s), "ready": bool(auth and auth.configured and b),
+            "configured": bool(auth and auth.configured),
+            "bot_login": b["login"] if b else None, "bot_status": chat.status if chat else "off",
+        }
+        if s:
+            link = self.db.twitch_get(s["discord_id"])
+            data["link"] = None if not link else {
+                "login": link["twitch_login"], "enabled": bool(link["enabled"]), "results": bool(link["results"]), "lobby": bool(link["lobby"]), "puuid": link["puuid"],
+                "account": f"{link['riot_name']}#{link['riot_tag']}" if link["puuid"] else None,
+                "joined": bool(chat and link["twitch_login"] in chat.joined)}
+            acc = self.db.mod_access_get(s["discord_id"])
+            data["modded"] = [{"login": r["twitch_login"]} for r in self.db.modded_links(s["discord_id"])]
+            data["mod_check"] = None if not acc else {
+                "login": acc["twitch_login"], "expired": time.time() - acc["verified_at"] > self.db.MOD_VERIFY_TTL}
+            data["accounts"] = [{"puuid": a["puuid"], "name": f"{a['riot_name']}#{a['riot_tag']}",
+                                 "region": a["region"]} for a in self.db.lol_accounts_of(s["discord_id"])]
+        return web.json_response(data)
+
+    async def api_twitch_update(self, request):
+        self.require_csrf(request)
+        s = self.require_session(request)
+        if not self.db.twitch_get(s["discord_id"]):
+            return web.json_response({"error": "Connect your Twitch channel first."}, status=400)
+        body = await request.json()
+        action = body.get("action")
+        if action == "account":
+            acc = next((a for a in self.db.lol_accounts_of(s["discord_id"]) if a["puuid"] == body.get("puuid")), None)
+            if not acc:
+                return web.json_response({"error": "Link that League account first."}, status=400)
+            self.db.twitch_set_account(s["discord_id"], acc)
+        elif action == "lobby":
+            self.db.twitch_set_lobby(s["discord_id"], bool(body.get("enabled")))
+        elif action == "results":
+            self.db.twitch_set_results(s["discord_id"], bool(body.get("enabled")))
+        elif action == "enable":
+            if body.get("enabled") and self.db.twitch_blocked(self.db.twitch_get(s["discord_id"])):
+                return web.json_response({"error": "This channel has been blocked from LumenBot."}, status=403)
+            self.db.twitch_set_enabled(s["discord_id"], bool(body.get("enabled")))
+        elif action == "unlink":
+            self.db.twitch_unlink(s["discord_id"])
+        else:
+            return web.json_response({"error": "Unknown action."}, status=400)
+        await self.bot.sync_twitch()
+        return web.json_response({"ok": True})
+
+    # ---------------- Twitch chat customisation (dashboard) ----------------
+    def _tw_link(self, request, channel: str | None = None):
+        """(session, the channel's link, 'owner' | 'mod'). A channel other than your own needs verified mod access."""
+        s = self.require_session(request)
+        link = self.db.twitch_get(s["discord_id"])
+        channel = (channel or "").lower().lstrip("#")
+        if channel and not (link and link["twitch_login"] == channel):
+            link = next((r for r in self.db.modded_links(s["discord_id"]) if r["twitch_login"] == channel), None)
+            if not link:
+                raise web.HTTPForbidden(text='{"error":"You can’t manage that channel. Verify your mod status with Twitch again."}',
+                                        content_type="application/json")
+            return s, link, "mod"
+        if not link:
+            raise web.HTTPNotFound(text='{"error":"Connect your Twitch channel first."}', content_type="application/json")
+        return s, link, "owner"
+
+    async def api_twitch_custom(self, request):
+        from twitch_cmds import BUILTINS
+        from sounds import sound_list
+        s, link, role = self._tw_link(request, request.query.get("channel"))
+        off = self.db.twitch_disabled(link)
+        owner = link["discord_id"]
+        chat = self.bot.twitch
+        return web.json_response({
+            "channel": link["twitch_login"], "enabled": bool(link["enabled"]), "results": bool(link["results"]),
+            "account": f"{link['riot_name']}#{link['riot_tag']}" if link["puuid"] else None,
+            "joined": bool(chat and link["twitch_login"] in chat.joined), "bot_login": (self.bot.twitch_auth.bot or {}).get("login") if self.bot.twitch_auth else None,
+            "role": role, "mods_manage": bool(link["mods_manage"]),
+            "builtins": [{"key": k, "desc": d, "on": k not in off} for k, d in BUILTINS],
+            "commands": [{"id": c["id"], "name": c["name"], "response": c["response"], "cooldown": c["cooldown"],
+                          "enabled": bool(c["enabled"]), "uses": c["uses"]} for c in self.db.twitch_customs(owner)],
+            "timers": [{"id": t["id"], "message": t["message"], "every": t["every_min"], "min_lines": t["min_lines"],
+                        "enabled": bool(t["enabled"]), "last_sent": t["last_sent"]} for t in self.db.twitch_timers(owner)],
+            "limits": TW_LIMITS,
+            "sound": dict(self._sound_view(link, role), sounds=await sound_list()),
+        })
+
+    async def api_twitch_sound_file(self, request):
+        """A sound file, so the streamer or a mod can preview it in the browser."""
+        from sounds import sound_files
+        self._tw_link(request, request.query.get("channel"))
+        files = sound_files()
+        n = request.query.get("n", "")
+        if not n.isdigit() or not 1 <= int(n) <= len(files):
+            raise web.HTTPNotFound()
+        resp = web.FileResponse(files[int(n) - 1])
+        resp.headers["Cache-Control"] = "private, max-age=3600"
+        return resp
+
+    def _sound_view(self, link, role):
+        from twitch_cmds import SOUND_WHO
+        from sounds import sound_files
+        uid = link["discord_id"]
+        cfg = self.db.sound_get(uid)
+        view = {"who_options": SOUND_WHO, "count": len(sound_files()), "who": "everyone", "cooldown": 120, "enabled": True,
+                "obs": self.bot.overlay.connected(uid)}
+        if cfg:
+            view.update(who=cfg["who"], cooldown=cfg["cooldown"], enabled=bool(cfg["enabled"]))
+        if role == "owner":                      # the link is a secret: only the streamer sees it
+            view["url"] = f"/overlay/{self.db.sound_token(uid)}"
+        return view
+
+    # ---------------- OBS overlay for !playsound (no sign-in: the secret link is the key) ----------------
+    def _overlay_row(self, request):
+        row = self.db.sound_by_token(request.match_info["token"])
+        if not row:
+            raise web.HTTPNotFound(text="This overlay link isn't valid. Copy the current one from the LumenBot dashboard.")
+        return row
+
+    @staticmethod
+    def _private(resp, cache="no-store"):
+        resp.headers["Cache-Control"] = cache
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["X-Robots-Tag"] = "noindex"
+        return resp
+
+    async def overlay_page(self, request):
+        self._overlay_row(request)
+        return self._private(web.FileResponse(WEB_DIR / "overlay.html"))
+
+    async def overlay_sound(self, request):
+        from sounds import sound_files
+        self._overlay_row(request)
+        files = sound_files()
+        n = request.match_info["n"]
+        if not n.isdigit() or not 1 <= int(n) <= len(files):
+            raise web.HTTPNotFound()
+        return self._private(web.FileResponse(files[int(n) - 1]), "private, max-age=86400")
+
+    async def overlay_events(self, request):
+        """A live feed (server-sent events) the overlay page listens to; each !playsound arrives as a 'play' event."""
+        row = self._overlay_row(request)
+        uid, token = row["discord_id"], row["overlay_token"]
+        q = self.bot.overlay.subscribe(uid)
+        if q is None:
+            raise web.HTTPTooManyRequests(text="Too many overlays are open for this channel.")
+        resp = self._private(web.StreamResponse(headers={"Content-Type": "text/event-stream", "X-Accel-Buffering": "no",
+                                                         "Content-Encoding": "identity"}))
+        try:
+            await resp.prepare(request)
+            await resp.write(b"retry: 5000\nevent: hello\ndata: {}\n\n")
+            while True:
+                try:
+                    ev = await asyncio.wait_for(q.get(), 25)
+                except asyncio.TimeoutError:
+                    if not self.db.sound_by_token(token):          # link replaced, unlinked or blocked
+                        await resp.write(b"event: bye\ndata: {}\n\n")
+                        break
+                    await resp.write(b": ping\n\n")
+                    continue
+                if ev is None:
+                    await resp.write(b"event: bye\ndata: {}\n\n")
+                    break
+                await resp.write(f"event: play\ndata: {json.dumps(ev)}\n\n".encode())
+        except (ConnectionResetError, ConnectionError):
+            pass
+        finally:
+            self.bot.overlay.unsubscribe(uid, q)
+        return resp
+
+    async def api_twitch_custom_update(self, request):
+        from twitch_cmds import BUILTINS, RESERVED
+        import chatfilter
+        self.require_csrf(request)
+        body = await request.json()
+        s, link, role = self._tw_link(request, body.get("channel"))
+        uid = link["discord_id"]                 # the streamer's settings, also when a mod edits them
+        action = body.get("action")
+        if role == "mod":
+            log.info("Mod %s edited #%s: %s", s["discord_id"], link["twitch_login"], action)
+        err = lambda m: web.json_response({"error": m}, status=400)
+
+        def as_int(v, lo, hi, default):
+            try:
+                return max(lo, min(hi, int(v)))
+            except (TypeError, ValueError):
+                return default
+        if action == "mods_manage":
+            if role != "owner":
+                return err("Only the streamer can change this.")
+            self.db.twitch_set_mods_manage(uid, bool(body.get("enabled")))
+        elif action == "builtin":
+            keys = {k for k, _ in BUILTINS}
+            off = self.db.twitch_disabled(link)
+            key = body.get("key")
+            if key not in keys:
+                return err("Unknown command.")
+            off.discard(key) if body.get("on") else off.add(key)
+            self.db.twitch_set_disabled(uid, off)
+        elif action == "cmd_save":
+            name = str(body.get("name", "")).strip().lstrip("!").lower()
+            resp = " ".join(str(body.get("response", "")).split())
+            cid = body.get("id")
+            problem = check_custom(self.db, uid, name, resp, cid)
+            if problem:
+                return err(problem)
+            self.db.twitch_custom_save(uid, cid, name, resp, as_int(body.get("cooldown"), 3, 3600, 10),
+                                       bool(body.get("enabled", True)))
+        elif action == "cmd_toggle":
+            c = next((c for c in self.db.twitch_customs(uid) if c["id"] == body.get("id")), None)
+            if not c:
+                return err("That command no longer exists.")
+            self.db.twitch_custom_save(uid, c["id"], c["name"], c["response"], c["cooldown"], bool(body.get("enabled")))
+        elif action == "cmd_delete":
+            self.db.twitch_custom_delete(uid, body.get("id"))
+        elif action in ("sound_play", "sound_test"):
+            n = body.get("n") if action == "sound_play" else None
+            if action == "sound_play" and (type(n) is not int):
+                return err("Pick a sound.")
+            if not self.bot.overlay.connected(uid):
+                return err("Your OBS overlay isn't open. Add the overlay link to OBS first." if role == "owner"
+                           else "The streamer's OBS overlay isn't open right now.")
+            if time.time() - self._tw_test.get(("sound", uid), 0) < 2:
+                return err("Give it a second.")
+            self._tw_test[("sound", uid)] = time.time()
+            ok, msg = self.bot.overlay.play(uid, n)
+            return web.json_response({"ok": True, "played": msg}) if ok else err(msg)
+        elif action == "sound_save":
+            from twitch_cmds import SOUND_WHO
+            who = body.get("who") if body.get("who") in SOUND_WHO else "everyone"
+            self.db.sound_save(uid, who, as_int(body.get("cooldown"), 10, 3600, 120), bool(body.get("enabled", True)))
+        elif action == "overlay_reset":
+            if role != "owner":
+                return err("Only the streamer can change this.")
+            self.db.sound_token(uid, new=True)
+            self.bot.overlay.kick(uid)
+        elif action == "timer_save":
+            msg = " ".join(str(body.get("message", "")).split())
+            tid = body.get("id")
+            problem = check_timer(self.db, uid, msg, tid)
+            if problem:
+                return err(problem)
+            self.db.twitch_timer_save(uid, tid, msg, as_int(body.get("every"), TW_LIMITS["every_min"], TW_LIMITS["every_max"], 15),
+                                      as_int(body.get("min_lines"), 0, 100, 5), bool(body.get("enabled", True)))
+        elif action == "timer_toggle":
+            t = self.db.twitch_timer_get(uid, body.get("id"))
+            if not t:
+                return err("That timed message no longer exists.")
+            self.db.twitch_timer_save(uid, t["id"], t["message"], t["every_min"], t["min_lines"], bool(body.get("enabled")))
+        elif action == "timer_delete":
+            self.db.twitch_timer_delete(uid, body.get("id"))
+        elif action == "timer_send":
+            t = self.db.twitch_timer_get(uid, body.get("id"))
+            chat = self.bot.twitch
+            if not t:
+                return err("That timed message no longer exists.")
+            if not link["enabled"] or not chat or link["twitch_login"] not in chat.joined:
+                return err("LumenBot isn't in your chat right now. Switch it on first.")
+            last = self._tw_test.get(uid, 0)
+            if time.time() - last < 10:
+                return err("Give it a few seconds before sending another.")
+            self._tw_test[uid] = time.time()
+            await chat.say(link["twitch_login"], await self.bot.twitch_cmds.fill(t["message"], link))
+            self.db.twitch_timer_sent(t["id"])
+        else:
+            return err("Unknown action.")
+        return web.json_response({"ok": True})
+
+    async def logout(self, request):
+        token = request.cookies.get(COOKIE)
+        if token:
+            self.db.delete_session(token)
+        resp = redirect("/")
+        resp.del_cookie(COOKIE)
+        return resp
+
+    # ---------------- API ----------------
+    def _avatar(self, s):
+        if s.get("avatar"):
+            return f"https://cdn.discordapp.com/avatars/{s['discord_id']}/{s['avatar']}.png?size=128"
+        return f"https://cdn.discordapp.com/embed/avatars/{(s['discord_id'] >> 22) % 6}.png"
+
+    @staticmethod
+    def _guild_icon(g):
+        return f"https://cdn.discordapp.com/icons/{g['id']}/{g['icon']}.png?size=128" if g.get("icon") else None
+
+    async def api_me(self, request):
+        s = self.require_session(request)
+        guilds = [{"id": g["id"], "name": g["name"], "icon": self._guild_icon(g), "manage": g["manage"]}
+                  for g in s["guilds"] if self.bot.get_guild(int(g["id"]))]
+        return web.json_response({
+            "user": {"id": str(s["discord_id"]), "name": s["username"], "avatar": self._avatar(s)},
+            "guilds": guilds, "invite_url": self.invite_url(), "bot_servers": len(self.bot.guilds),
+            "wallet": {k: v for k, v in self.db.wallet(s["discord_id"]).items()
+                       if k in ("coins", "streak", "best_streak", "daily_solves", "daily_played", "practice_solves",
+                                "today_done", "hints", "freezes")},
+            "regions": {"lol": list(PLATFORM_TO_REGION), "val": VAL_REGIONS},
+        })
+
+    def _account_view(self, game, acc):
+        a = self.bot.assets
+        rank = self.current_rank(game, acc["puuid"])
+        since = int(time.time()) - 7 * 86400
+        rows = [row(r) for r in self.db.matches(game, acc["puuid"], limit=60)]
+        week = [r for r in rows if r["played_at"] >= since]
+        wins = sum(1 for r in week if r["win"] == 1)
+        losses = sum(1 for r in week if r["win"] == 0)
+        k, d, s = (sum(r[x] for r in week) for x in ("kills", "deaths", "assists"))
+        net = sum(r["delta"] for r in week if r["ranked"] and r["delta"] is not None)
+        return {
+            "game": game, "game_name": GAME_NAMES[game], "unit": UNIT[game],
+            "name": acc["riot_name"], "tag": acc["riot_tag"], "region": acc["region"],
+            "rank": rank or "Unranked", "rank_icon": a.rank_icon(game, rank),
+            "week": {"games": len(week), "wins": wins, "losses": losses,
+                     "winrate": round(100 * wins / max(wins + losses, 1)), "kda": kda(k, d, s) if week else "—",
+                     "net": net},
+            "recent": [{
+                "win": r["win"], "champion": a.pick_name(game, r["champion"]),
+                "icon": a.pick_icon(game, r["champion"]), "k": r["kills"], "d": r["deaths"], "a": r["assists"],
+                "queue": r["queue"], "delta": r["delta"] if r["ranked"] else None,
+                "played_at": r["played_at"], "map": (r["extra"] or {}).get("map"),
+            } for r in rows[:8]],
+        }
+
+    def _leaderboard(self, guild_id: int, game: str, me: int):
+        since = int(time.time()) - 7 * 86400
+        board = []
+        for acc in self.db.guild_accounts(guild_id, game):
+            rows = [r for r in self.db.matches(game, acc["puuid"], since=since) if r["ranked"]]
+            rank = self.current_rank(game, acc["puuid"])
+            k, d, a = (sum(r[x] for r in rows) for x in ("kills", "deaths", "assists"))
+            board.append({
+                "name": acc["riot_name"], "tag": acc["riot_tag"], "me": acc["discord_id"] == me,
+                "net": sum(r["delta"] for r in rows if r["delta"] is not None), "games": len(rows),
+                "wins": sum(1 for r in rows if r["win"] == 1), "kda": kda(k, d, a) if rows else "—",
+                "rank": rank or "Unranked", "rank_icon": self.bot.assets.rank_icon(game, rank),
+            })
+        board.sort(key=lambda b: (b["games"] > 0, b["net"]), reverse=True)
+        return board
+
+    async def _member_name(self, live, uid: int) -> str | None:
+        """Discord display name for a linked member (cached 10 min; no member intent needed)."""
+        key = (live.id, uid)
+        hit = self._names.get(key)
+        if hit and time.time() - hit[1] < 600:
+            return hit[0]
+        m = live.get_member(uid)
+        if m is None:
+            try:
+                m = await live.fetch_member(uid)
+            except Exception:
+                m = None
+        name = m.display_name if m else None
+        self._names[key] = (name, time.time())
+        return name
+
+    async def _members(self, live):
+        out = []
+        for uid, accs in self.db.guild_members(live.id).items():
+            out.append({"id": str(uid), "name": await self._member_name(live, uid),
+                        "riot": [{"game": g, "id": rid} for g, rid in accs]})
+        return out
+
+    async def api_guild(self, request):
+        s = self.require_session(request)
+        g, live = self.guild_for(s, request.match_info["gid"])
+        gid, uid = int(g["id"]), s["discord_id"]
+        accounts, linked = {}, {}
+        for game in ("lol", "val"):
+            acc = self.db.get_account(gid, uid, game)
+            accounts[game] = self._account_view(game, acc) if acc else None
+            linked[game] = [{"name": r["riot_name"], "tag": r["riot_tag"], "region": r["region"], "puuid": r["puuid"],
+                             "main": bool(r["main"]), "rank": self.current_rank(game, r["puuid"]) or "Unranked"}
+                            for r in self.db.game_accounts(gid, uid, game)]
+        channel_id = self.db.get_channel(gid)
+        ch = live.get_channel(channel_id) if channel_id else None
+        data = {
+            "guild": {"id": g["id"], "name": live.name, "icon": self._guild_icon(g), "manage": g["manage"],
+                      "members": live.member_count},
+            "channel": {"id": str(ch.id), "name": ch.name} if ch else None,
+            "accounts": accounts,
+            "linked": linked,
+            "max_accounts": self.db.MAX_ACCOUNTS,
+            "leaderboard": {game: self._leaderboard(gid, game, uid) for game in ("lol", "val")},
+            "featured": str(self.db.get_featured(gid)) if self.db.get_featured(gid) else None,
+            "modes": self.db.get_modes(gid),
+            "mode_options": {game: [{"key": k, "name": n} for k, n in opts] for game, opts in MODES.items()},
+            "members": await self._members(live),
+            "coins": [{"name": r["name"], "title": title_text(r.get("title")), "coins": r["coins"],
+                       "streak": r["streak"], "me": r["discord_id"] == uid} for r in self.db.top_coins(gid)],
+            "coins_global": [{"name": r["name"], "title": title_text(r.get("title")), "coins": r["coins"], "streak": r["streak"],
+                              "me": r["discord_id"] == uid} for r in self.db.top_coins_global()],
+            "guessers": [{"name": r["name"], "title": title_text(r.get("title")), "solves": r["daily_solves"] + r["practice_solves"],
+                          "daily": r["daily_solves"], "practice": r["practice_solves"],
+                          "daily_played": r["daily_played"], "streak": r["streak"], "me": r["discord_id"] == uid}
+                         for r in self.db.top_guessers(gid)],
+        }
+        if g["manage"]:
+            me = live.me
+            data["channels"] = [{"id": str(c.id), "name": c.name, "category": c.category.name if c.category else ""}
+                                for c in live.text_channels
+                                if c.permissions_for(me).send_messages and c.permissions_for(me).embed_links]
+        return web.json_response(data)
+
+    async def api_link(self, request):
+        self.require_csrf(request)
+        s = self.require_session(request)
+        g, _ = self.guild_for(s, request.match_info["gid"])
+        uid = s["discord_id"]
+        if time.time() - self._cooldown.get(uid, 0) < 5:
+            return web.json_response({"error": "Slow down a little and try again."}, status=429)
+        self._cooldown[uid] = time.time()
+        body = await request.json()
+        game = body.get("game")
+        if game not in ("lol", "val"):
+            return web.json_response({"error": "Unknown game."}, status=400)
+        try:
+            if game == "lol":                    # League: the profile-icon check comes first
+                v = await self.start_link_check(int(g["id"]), uid, str(body.get("riot_id", ""))[:40],
+                                                body.get("region") or None)
+                return web.json_response({"ok": True, "verify": v})
+            r = await self.link_account(int(g["id"]), uid, game, str(body.get("riot_id", ""))[:40],
+                                        body.get("region") or None)
+        except self.LinkError as ex:
+            return web.json_response({"error": str(ex)}, status=400)
+        return web.json_response({"ok": True, "imported": r["imported"]})
+
+    async def api_link_verify(self, request):
+        self.require_csrf(request)
+        s = self.require_session(request)
+        g, _ = self.guild_for(s, request.match_info["gid"])
+        uid = s["discord_id"]
+        if time.time() - self._cooldown.get(("verify", uid), 0) < 3:
+            return web.json_response({"error": "Give it a few seconds and try again."}, status=429)
+        self._cooldown[("verify", uid)] = time.time()
+        try:
+            r = await self.finish_link_check(int(g["id"]), uid)
+        except self.LinkError as ex:
+            return web.json_response({"error": str(ex)}, status=400)
+        return web.json_response({"ok": True, "imported": r["imported"], "name": r["name"], "tag": r["tag"]})
+
+    async def api_unlink(self, request):
+        self.require_csrf(request)
+        s = self.require_session(request)
+        g, _ = self.guild_for(s, request.match_info["gid"])
+        body = await request.json()
+        game, puuid = body.get("game"), body.get("puuid") or None
+        if game not in ("lol", "val"):
+            return web.json_response({"error": "Unknown game."}, status=400)
+        if puuid and not self.db.get_account(int(g["id"]), s["discord_id"], game, pick=str(puuid)):
+            return web.json_response({"error": "That account isn't linked here."}, status=400)
+        self.db.unlink(int(g["id"]), s["discord_id"], game, str(puuid) if puuid else None)
+        return web.json_response({"ok": True})
+
+    async def api_main(self, request):
+        self.require_csrf(request)
+        s = self.require_session(request)
+        g, _ = self.guild_for(s, request.match_info["gid"])
+        body = await request.json()
+        if body.get("game") not in ("lol", "val") or not self.db.set_main(int(g["id"]), s["discord_id"], body["game"],
+                                                                          str(body.get("puuid") or "")):
+            return web.json_response({"error": "That account isn't linked here."}, status=400)
+        return web.json_response({"ok": True})
+
+    async def api_channel(self, request):
+        self.require_csrf(request)
+        s = self.require_session(request)
+        g, live = self.guild_for(s, request.match_info["gid"])
+        if not g["manage"]:
+            return web.json_response({"error": "You need Manage Server permission."}, status=403)
+        cid = str((await request.json()).get("channel_id", ""))
+        ch = live.get_channel(int(cid)) if cid.isdigit() else None
+        if ch is None or ch not in live.text_channels:
+            return web.json_response({"error": "Channel not found."}, status=400)
+        self.db.set_channel(live.id, ch.id)
+        return web.json_response({"ok": True, "channel": {"id": str(ch.id), "name": ch.name}})
+
+    async def api_featured(self, request):
+        self.require_csrf(request)
+        s = self.require_session(request)
+        g, live = self.guild_for(s, request.match_info["gid"])
+        if not g["manage"]:
+            return web.json_response({"error": "You need Manage Server permission."}, status=403)
+        uid = str((await request.json()).get("user_id") or "")
+        if not uid:
+            self.db.set_featured(live.id, None)
+            return web.json_response({"ok": True, "featured": None})
+        if not uid.isdigit() or int(uid) not in self.db.guild_members(live.id):
+            return web.json_response({"error": "That person hasn't linked an account in this server."}, status=400)
+        self.db.set_featured(live.id, int(uid))
+        return web.json_response({"ok": True, "featured": uid})
+
+    async def api_modes(self, request):
+        self.require_csrf(request)
+        s = self.require_session(request)
+        g, live = self.guild_for(s, request.match_info["gid"])
+        if not g["manage"]:
+            return web.json_response({"error": "You need Manage Server permission."}, status=403)
+        body = await request.json()
+        game = body.get("game")
+        if game not in MODES or not isinstance(body.get("modes"), list):
+            return web.json_response({"error": "Unknown game."}, status=400)
+        modes = self.db.set_modes(live.id, game, [str(k) for k in body["modes"]])
+        return web.json_response({"ok": True, "modes": modes})
+
+    # ---------------- app ----------------
+    def app(self) -> web.Application:
+        @web.middleware
+        async def headers(request, handler):
+            resp = await handler(request)
+            resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+            resp.headers.setdefault("Referrer-Policy", "same-origin")
+            resp.headers.setdefault("X-Frame-Options", "DENY")
+            return resp
+
+        app = web.Application(middlewares=[headers], client_max_size=64 * 1024)
+        app.add_routes([
+            web.get("/", self.index), web.get("/signup", self.signup), web.get("/dashboard", self.dashboard),
+            web.get("/terms", self.terms), web.get("/privacy", self.privacy),
+            web.get("/login", self.login), web.get("/auth/callback", self.callback), web.get("/logout", self.logout),
+            web.get("/api/config", self.config), web.get("/api/me", self.api_me),
+            web.get("/api/stats", self.api_stats),
+            web.get("/twitch", self.twitch_page), web.get("/twitch/connect", self.twitch_connect),
+            web.get("/twitch/bot-login", self.twitch_bot_login), web.get("/twitch/mod", self.twitch_mod_login), web.get("/twitch/callback", self.twitch_callback),
+            web.get("/api/twitch", self.api_twitch), web.post("/api/twitch", self.api_twitch_update),
+            web.get("/api/twitch/custom", self.api_twitch_custom),
+            web.get("/api/twitch/sound-file", self.api_twitch_sound_file), web.post("/api/twitch/custom", self.api_twitch_custom_update),
+            web.get("/overlay/{token}", self.overlay_page), web.get("/overlay/{token}/events", self.overlay_events),
+            web.get("/overlay/{token}/sound/{n}", self.overlay_sound),
+            web.get("/api/guild/{gid}", self.api_guild),
+            web.post("/api/guild/{gid}/link", self.api_link),
+            web.post("/api/guild/{gid}/link/verify", self.api_link_verify),
+            web.post("/api/guild/{gid}/unlink", self.api_unlink),
+            web.post("/api/guild/{gid}/main", self.api_main),
+            web.post("/api/guild/{gid}/channel", self.api_channel),
+            web.post("/api/guild/{gid}/featured", self.api_featured),
+            web.post("/api/guild/{gid}/modes", self.api_modes),
+        ])
+        app.router.add_static("/static/", WEB_DIR / "static")
+        return app
+
+
+async def start_web(bot, **deps) -> web.AppRunner:
+    runner = web.AppRunner(Web(bot, **deps).app(), access_log=None)
+    await runner.setup()
+    port = int(os.getenv("WEB_PORT", "8787"))
+    await web.TCPSite(runner, "127.0.0.1", port).start()
+    log.info("Website running on 127.0.0.1:%d", port)
+    return runner

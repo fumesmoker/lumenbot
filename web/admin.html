@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>LumenBot Admin</title>
+<link rel="icon" href="/static/img/lumen-icon.png">
+<link rel="stylesheet" href="/static/site.css?v=1797541331">
+<style>
+body{min-height:100vh}
+.a-login{min-height:100vh;display:grid;place-items:center;padding:24px}
+.a-login form{width:100%;max-width:380px;padding:34px 30px;border-radius:20px;background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line2);box-shadow:var(--shadow);display:grid;gap:12px}
+.a-login h1{margin:6px 0 2px;font-size:24px;letter-spacing:-.4px;text-align:center}
+.a-login p{margin:0 0 10px;color:var(--dim);font-size:14px;text-align:center}
+.a-login .logo-mark{width:52px;height:52px;border-radius:15px;margin:0 auto}
+.a-top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:14px;padding:14px 24px;background:rgba(9,9,9,.85);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.a-top .logo{margin-right:auto}
+.a-tag{font-size:11px;font-weight:800;letter-spacing:.8px;padding:3px 8px;border-radius:6px;background:#f1f1f1;color:#0a0a0a;margin-left:8px}
+.a-tabs{display:flex;gap:6px;flex-wrap:wrap;padding:16px 24px 0;max-width:1300px;margin:0 auto}
+.a-tabs button{border:1px solid var(--line);background:transparent;color:var(--soft);padding:9px 15px;border-radius:10px;font:600 14px Inter,sans-serif;cursor:pointer}
+.a-tabs button.on{background:#f1f1f1;color:#0a0a0a;border-color:#f1f1f1}
+.a-main{max-width:1300px;margin:0 auto;padding:22px 24px 60px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:12px;margin-bottom:22px}
+.tile{padding:18px;border-radius:14px;background:linear-gradient(180deg,#191919,#121212);border:1px solid var(--line)}
+.tile b{display:block;font-size:28px;letter-spacing:-.6px;font-variant-numeric:tabular-nums}
+.tile span{color:var(--dim);font-size:13px}
+.tile small{display:block;color:var(--faint);font-size:12px;margin-top:4px;text-transform:none;letter-spacing:0}
+.tile b{overflow-wrap:anywhere}
+.a-sec{margin:26px 0 12px;font-size:13px;color:var(--faint);letter-spacing:1px;text-transform:uppercase;font-weight:700}
+.a-bar{display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
+.a-bar .in{max-width:320px}
+.a-bar .count{color:var(--dim);font-size:14px}
+.tbl{width:100%;border-collapse:separate;border-spacing:0;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--panel)}
+.tbl th{text-align:left;font-size:12px;color:var(--faint);letter-spacing:.6px;text-transform:uppercase;padding:12px 14px;background:#101010;border-bottom:1px solid var(--line)}
+.tbl td{padding:12px 14px;border-top:1px solid var(--line);font-size:14px;vertical-align:middle}
+.tbl tr:first-child td{border-top:0}
+.tbl tr.banned td{background:rgba(237,66,69,.06)}
+.tbl .sub{display:block;color:var(--dim);font-size:12px;margin-top:2px;font-family:ui-monospace,Menlo,monospace}
+.gi2{width:34px;height:34px;border-radius:10px;background:var(--panel2);display:inline-grid;place-items:center;overflow:hidden;font-weight:800;font-size:12px;vertical-align:middle;margin-right:10px;flex:none}
+.gi2 img{width:100%;height:100%;object-fit:cover}
+.namecell{display:flex;align-items:center}
+.acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.acts .btn{height:32px;padding:0 11px;font-size:13px;border-radius:8px}
+.tagp{display:inline-block;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.07);color:var(--soft);margin:1px 3px 1px 0}
+.tagp.ok{background:rgba(67,199,120,.14);color:var(--win)} .tagp.bad{background:rgba(237,66,69,.15);color:#ff9a9c} .tagp.live{background:rgba(145,70,255,.18);color:#cdb4ff}
+.scroll{overflow-x:auto;border-radius:14px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:grid;place-items:center;z-index:50;padding:20px}
+.modal .box{width:100%;max-width:640px;max-height:85vh;overflow:auto;padding:24px;border-radius:18px;background:var(--panel2);border:1px solid var(--line2)}
+.modal h3{margin:0 0 14px}
+.item{display:flex;gap:12px;align-items:flex-start;padding:12px;border-radius:10px;background:#0f0f0f;border:1px solid var(--line);margin-bottom:8px}
+.item p{margin:4px 0 0;font-size:14px;overflow-wrap:anywhere;flex:1}
+.empty-row{color:var(--dim);text-align:center;padding:30px!important}
+.compose{display:grid;gap:12px}
+.compose label{font-size:12px;color:var(--faint);letter-spacing:.6px;text-transform:uppercase;font-weight:700;margin-bottom:-6px}
+.compose textarea.in{min-height:150px;resize:vertical;font:inherit;line-height:1.5;padding:12px}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:10px;overflow:hidden;width:max-content}
+.seg button{border:0;background:transparent;color:var(--soft);padding:8px 14px;font:600 13px Inter,sans-serif;cursor:pointer}
+.seg button.on{background:#f1f1f1;color:#0a0a0a}
+.compose .foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.compose .hint{font-size:12.5px;color:var(--dim)}
+.compose .cnt.over{color:#ff9a9c}
+@media (max-width:700px){.a-top,.a-tabs,.a-main{padding-left:14px;padding-right:14px}.tbl td,.tbl th{padding:10px}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div class="toast" id="toast"></div>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const fmt = (n) => Number(n || 0).toLocaleString();
+const when = (ts) => ts ? new Date(ts * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+const dur = (s) => s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h ' + Math.floor(s % 3600 / 60) + 'm' : Math.floor(s / 86400) + 'd ' + Math.floor(s % 86400 / 3600) + 'h';
+const S = { tab: 'overview', data: {}, q: '' };
+
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-LumenBot-Admin': '1' }, body: JSON.stringify(body) } : {});
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && path !== '/api/login') { showLogin(); throw new Error('signed out'); }
+  if (!r.ok) throw new Error(j.error || 'Something went wrong.');
+  return j;
+}
+function toast(t, ok = true) { const el = $('#toast'); el.textContent = t; el.className = 'toast show ' + (ok ? 'ok' : 'bad'); clearTimeout(el._h); el._h = setTimeout(() => el.className = 'toast', 3200); }
+
+function showLogin(msg) {
+  $('#root').innerHTML = `<div class="a-login"><form id="lf" autocomplete="on">
+    <div class="logo-mark"></div><h1>LumenBot Admin</h1><p>Private control panel</p>
+    ${msg ? `<div class="alert err">${esc(msg)}</div>` : ''}
+    <input class="in" name="username" placeholder="Username" autocomplete="username" required>
+    <input class="in" name="password" type="password" placeholder="Password" autocomplete="current-password" required>
+    <button class="btn btn-gold" type="submit">Sign in</button></form></div>`;
+  $('#lf').addEventListener('submit', async (e) => {
+    e.preventDefault(); const f = e.target, b = f.querySelector('button'); b.disabled = true;
+    try { await api('/api/login', { username: f.username.value, password: f.password.value }); boot(); }
+    catch (err) { showLogin(err.message); }
+  });
+}
+
+function shell() {
+  const tabs = [['overview', '📊 Overview'], ['servers', '🛰 Servers'], ['twitch', '📺 Twitch'], ['users', '👤 Users'], ['bans', '⛔ Bans'], ['activity', '📝 Activity']];
+  $('#root').innerHTML = `<div class="a-top"><a class="logo" href="/"><span class="logo-mark"></span><span>Lumen<b>Bot</b></span><span class="a-tag">ADMIN</span></a>
+    <button class="btn btn-ghost btn-sm" id="refresh">↻ Refresh</button><button class="btn btn-ghost btn-sm" id="out">Log out</button></div>
+    <div class="a-tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <main class="a-main" id="view"><div class="skeleton" style="height:200px"></div></main>`;
+  document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { S.tab = b.dataset.tab; S.q = ''; shell(); load(); }));
+  $('#refresh').addEventListener('click', load);
+  $('#out').addEventListener('click', async () => { await api('/api/logout', {}).catch(() => {}); showLogin(); });
+}
+
+async function load() {
+  try {
+    if (S.tab === 'overview') S.data.overview = await api('/api/overview');
+    else S.data[S.tab] = await api('/api/' + S.tab);
+    render();
+  } catch (e) { if (e.message !== 'signed out') $('#view').innerHTML = `<div class="alert err">${esc(e.message)}</div>`; }
+}
+
+const tile = (v, l, sub) => `<div class="tile"><b>${v}</b><span>${l}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
+const searchBar = (n, ph) => `<div class="a-bar"><input class="in" id="q" placeholder="${ph}" value="${esc(S.q)}"><span class="count">${n} total</span></div>`;
+const match = (...vals) => !S.q || vals.join(' ').toLowerCase().includes(S.q.toLowerCase());
+
+function render() {
+  const v = $('#view');
+  if (S.tab === 'overview') {
+    const o = S.data.overview;
+    v.innerHTML = `<div class="a-sec">Bot</div><div class="tiles">
+      ${tile(esc(o.bot.name), 'Discord bot', `ping ${o.bot.latency_ms} ms · up ${dur(o.bot.uptime_s)}`)}
+      ${tile(fmt(o.servers), 'Servers', fmt(o.members) + ' members in total')}
+      ${tile(fmt(o.users_linked), 'Users with linked accounts', `${fmt(o.accounts.lol)} LoL · ${fmt(o.accounts.val)} Valorant accounts`)}
+      ${tile(fmt(o.web_sessions), 'Dashboard sessions', 'signed in right now')}</div>
+      <div class="a-sec">Games tracked</div><div class="tiles">
+      ${tile(fmt(o.games.total), 'All time', `${fmt(o.games.lol)} LoL · ${fmt(o.games.val)} Valorant`)}
+      ${tile(fmt(o.games.day), 'Last 24 hours')}${tile(fmt(o.games.week), 'Last 7 days')}</div>
+      <div class="a-sec">Twitch</div><div class="tiles">
+      ${tile(fmt(o.twitch.channels), 'Channels connected', `${fmt(o.twitch.enabled)} switched on`)}
+      ${tile(fmt(o.twitch.in_chat), 'Chats the bot is in', `bot ${esc(o.bot.twitch_bot || '—')} · ${esc(o.bot.twitch)}`)}
+      ${tile(fmt(o.twitch.live), 'Live right now')}
+      ${tile(fmt(o.twitch.custom), 'Custom commands', fmt(o.twitch.timers) + ' timed messages')}</div>
+      <div class="a-sec">Mini games & moderation</div><div class="tiles">
+      ${tile(fmt(o.games_mini.wallets), 'Wallets', fmt(o.games_mini.coins) + ' coins in circulation')}
+      ${tile(fmt(o.games_mini.dailies_today), 'Daily skins played today')}
+      ${tile(fmt(o.bans), 'Active bans')}</div>`;
+  } else if (S.tab === 'servers') {
+    const rows = S.data.servers.filter((s) => match(s.name, s.id, s.owner, s.owner_id));
+    v.innerHTML = searchBar(S.data.servers.length, 'Search servers, IDs, owners…') + `<div class="scroll"><table class="tbl"><tr><th>Server</th><th>Members</th><th>Owner</th><th>Posts in</th><th>Linked</th><th>Added</th><th></th></tr>
+      ${rows.map((s) => `<tr class="${s.banned ? 'banned' : ''}"><td><div class="namecell"><span class="gi2">${s.icon ? `<img src="${esc(s.icon)}" alt="">` : esc(s.name.slice(0, 2).toUpperCase())}</span><div>${esc(s.name)} ${s.banned ? '<span class="tagp bad">BANNED</span>' : ''}<span class="sub">${esc(s.id)}</span></div></div></td>
+        <td>${fmt(s.members)}</td><td>${esc(s.owner || '—')}<span class="sub">${esc(s.owner_id || '')}</span></td><td>${esc(s.channel || '—')}</td><td>${fmt(s.linked)}</td><td>${when(s.joined)}</td>
+        <td><div class="acts">${s.banned ? `<button class="btn btn-ghost" data-act="unban_guild" data-t="${esc(s.id)}">Unban</button>`
+          : `<button class="btn btn-ghost" data-msg="${esc(s.id)}" data-l="${esc(s.name)}">💬 Message</button><button class="btn btn-ghost" data-act="leave_guild" data-t="${esc(s.id)}" data-l="${esc(s.name)}">Leave</button><button class="btn btn-danger" data-act="ban_guild" data-t="${esc(s.id)}" data-l="${esc(s.name)}">Ban</button>`}</div></td></tr>`).join('') || '<tr><td colspan="7" class="empty-row">No servers match.</td></tr>'}</table></div>`;
+  } else if (S.tab === 'twitch') {
+    const rows = S.data.twitch.filter((t) => match(t.login, t.discord, t.discord_id, t.account));
+    v.innerHTML = searchBar(S.data.twitch.length, 'Search channels, users, Riot IDs…') + `<div class="scroll"><table class="tbl"><tr><th>Channel</th><th>Owner (Discord)</th><th>League account</th><th>Status</th><th>Custom</th><th></th></tr>
+      ${rows.map((t) => `<tr class="${t.banned ? 'banned' : ''}"><td><a href="https://twitch.tv/${esc(t.login)}" target="_blank" rel="noopener noreferrer">twitch.tv/${esc(t.login)}</a><span class="sub">id ${esc(t.twitch_id)}</span></td>
+        <td>${esc(t.discord || '—')}<span class="sub">${esc(t.discord_id)}</span></td><td>${esc(t.account || '—')}</td>
+        <td>${t.banned ? '<span class="tagp bad">BANNED</span>' : t.enabled ? '<span class="tagp ok">ON</span>' : '<span class="tagp">PAUSED</span>'}${t.in_chat ? '<span class="tagp">in chat</span>' : ''}${t.live ? '<span class="tagp live">LIVE</span>' : ''}</td>
+        <td>${t.custom} cmds · ${t.timers} timers</td>
+        <td><div class="acts">${t.in_chat && !t.banned ? `<button class="btn btn-ghost" data-twmsg="${esc(t.login)}">💬 Message</button>` : ''}<button class="btn btn-ghost" data-view="${esc(t.discord_id)}" data-l="${esc(t.login)}">Review</button>
+          ${t.banned ? `<button class="btn btn-ghost" data-act="unban_twitch" data-t="${esc(t.twitch_id)}">Unban</button>`
+          : `${t.enabled ? `<button class="btn btn-ghost" data-act="pause_twitch" data-t="${esc(t.discord_id)}" data-l="${esc(t.login)}">Pause</button>` : `<button class="btn btn-ghost" data-act="resume_twitch" data-t="${esc(t.discord_id)}">Resume</button>`}
+          <button class="btn btn-danger" data-act="ban_twitch" data-t="${esc(t.twitch_id)}" data-l="${esc(t.login)}">Ban</button>`}</div></td></tr>`).join('') || '<tr><td colspan="6" class="empty-row">No Twitch channels yet.</td></tr>'}</table></div>`;
+  } else if (S.tab === 'users') {
+    const rows = S.data.users.filter((u) => match(u.name, u.id, u.twitch, ...u.accounts));
+    v.innerHTML = searchBar(S.data.users.length, 'Search names, IDs, Riot IDs, Twitch…') + `<div class="scroll"><table class="tbl"><tr><th>User</th><th>Riot accounts</th><th>Servers</th><th>Coins</th><th>Twitch</th><th></th></tr>
+      ${rows.map((u) => `<tr class="${u.banned ? 'banned' : ''}"><td>${esc(u.name || 'Unknown user')} ${u.banned ? '<span class="tagp bad">BANNED</span>' : ''}<span class="sub">${esc(u.id)}</span></td>
+        <td>${u.accounts.map((a) => `<span class="tagp">${esc(a)}</span>`).join('') || '—'}</td><td>${u.servers}</td><td>${fmt(u.coins)}</td><td>${esc(u.twitch || '—')}</td>
+        <td><div class="acts">${u.banned ? `<button class="btn btn-ghost" data-act="unban_user" data-t="${esc(u.id)}">Unban</button>` : `<button class="btn btn-danger" data-act="ban_user" data-t="${esc(u.id)}" data-l="${esc(u.name || '')}">Ban</button>`}</div></td></tr>`).join('') || '<tr><td colspan="6" class="empty-row">No users match.</td></tr>'}</table></div>
+      <div class="a-bar" style="margin-top:16px"><input class="in" id="banid" placeholder="Ban by Discord user ID…"><button class="btn btn-danger btn-sm" id="banidgo">Ban ID</button></div>`;
+  } else if (S.tab === 'bans') {
+    const kind = { guild: '🛰 Server', user: '👤 User', twitch: '📺 Twitch' };
+    v.innerHTML = `<div class="scroll"><table class="tbl"><tr><th>Type</th><th>Who</th><th>Reason</th><th>When</th><th></th></tr>
+      ${S.data.bans.map((b) => `<tr><td>${kind[b.kind] || esc(b.kind)}</td><td>${esc(b.label || '—')}<span class="sub">${esc(b.target)}</span></td><td>${esc(b.reason || '—')}</td><td>${when(b.created_at)}</td>
+        <td><div class="acts"><button class="btn btn-ghost" data-act="unban_${esc(b.kind)}" data-t="${esc(b.target)}">Unban</button></div></td></tr>`).join('') || '<tr><td colspan="5" class="empty-row">Nobody is banned. 🎉</td></tr>'}</table></div>`;
+  } else if (S.tab === 'activity') {
+    v.innerHTML = `<div class="scroll"><table class="tbl"><tr><th>When</th><th>Action</th><th>Target</th><th>Details</th></tr>
+      ${S.data.activity.map((a) => `<tr><td>${when(a.at)}</td><td><span class="tagp">${esc(a.action)}</span></td><td class="sub">${esc(a.target || '—')}</td><td>${esc(a.detail || '—')}</td></tr>`).join('') || '<tr><td colspan="4" class="empty-row">Nothing yet.</td></tr>'}</table></div>`;
+  }
+  bind();
+}
+
+function bind() {
+  const q = $('#q');
+  if (q) q.addEventListener('input', () => { S.q = q.value; const pos = q.selectionStart; render(); const n = $('#q'); n.focus(); n.selectionStart = n.selectionEnd = pos; });
+  document.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => act(b.dataset.act, b.dataset.t, b.dataset.l)));
+  document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => review(b.dataset.view, b.dataset.l)));
+  document.querySelectorAll('[data-msg]').forEach((b) => b.addEventListener('click', () => compose(b.dataset.msg, b.dataset.l)));
+  document.querySelectorAll('[data-twmsg]').forEach((b) => b.addEventListener('click', () => composeTwitch(b.dataset.twmsg)));
+  $('#banidgo')?.addEventListener('click', () => { const id = $('#banid').value.trim(); if (/^\d{15,22}$/.test(id)) act('ban_user', id, ''); else toast('That doesn’t look like a Discord user ID.', false); });
+}
+
+const ASK = {
+  ban_guild: (l) => `Ban the server “${l}”? LumenBot leaves it now and leaves again if it's ever re-added.`,
+  leave_guild: (l) => `Make LumenBot leave “${l}”? They can add it back later.`,
+  ban_user: (l) => `Ban ${l || 'this user'}? They can't use commands, the dashboard or Twitch features, and their games stop being tracked.`,
+  ban_twitch: (l) => `Ban twitch.tv/${l}? LumenBot leaves the chat and the channel can't reconnect.`,
+  pause_twitch: (l) => `Pause LumenBot in twitch.tv/${l}? The streamer can switch it back on.`,
+};
+async function act(action, target, label) {
+  let reason = null;
+  if (ASK[action] && !confirm(ASK[action](label))) return;
+  if (action.startsWith('ban_')) { reason = prompt('Reason (optional, only you see it):', ''); if (reason === null) return; }
+  try { await api('/api/action', { action, target, label, reason }); toast('Done.'); load(); } catch (e) { toast(e.message, false); }
+}
+
+async function compose(gid, name) {
+  let chans;
+  try { chans = (await api(`/api/servers/${gid}/channels`)).channels; } catch (e) { return toast(e.message, false); }
+  if (!chans.length) return toast('LumenBot can’t post in any channel there.', false);
+  const box = document.createElement('div'); box.className = 'modal';
+  const cats = [...new Set(chans.map((c) => c.category))];
+  const opts = cats.map((cat) => `<optgroup label="${esc(cat || 'No category')}">${chans.filter((c) => c.category === cat)
+    .map((c) => `<option value="${esc(c.id)}" ${c.posts ? 'selected' : ''}>#${esc(c.name)}${c.posts ? ' (match posts)' : ''}</option>`).join('')}</optgroup>`).join('');
+  box.innerHTML = `<div class="box"><h3>💬 Message ${esc(name)}</h3><form class="compose" id="cf">
+    <label>Channel</label><select class="in" name="channel">${opts}</select>
+    <label>Style</label><div class="seg"><button type="button" class="on" data-style="plain">Plain text</button><button type="button" data-style="embed">Card (embed)</button></div>
+    <input class="in" name="ctitle" placeholder="Card title (optional)" maxlength="256" style="display:none">
+    <label>Message</label><textarea class="in" name="text" placeholder="What should LumenBot say?" required></textarea>
+    <div class="foot"><span class="hint">Sent as LumenBot. @mentions won’t ping anyone. <span class="cnt">0 / 2000</span></span>
+      <div style="display:flex;gap:8px"><button type="button" class="btn btn-ghost btn-sm" data-close>Cancel</button><button class="btn btn-gold btn-sm" type="submit">Send</button></div></div>
+  </form></div>`;
+  document.body.appendChild(box);
+  const f = box.querySelector('#cf'), cnt = box.querySelector('.cnt');
+  let style = 'plain';
+  const limit = () => (style === 'embed' ? 4000 : 2000);
+  const count = () => { const n = f.text.value.length; cnt.textContent = `${n} / ${limit()}`; cnt.classList.toggle('over', n > limit()); };
+  box.querySelectorAll('[data-style]').forEach((b) => b.addEventListener('click', () => {
+    style = b.dataset.style;
+    box.querySelectorAll('[data-style]').forEach((x) => x.classList.toggle('on', x === b));
+    f.ctitle.style.display = style === 'embed' ? '' : 'none';
+    const ch = chans.find((c) => c.id === f.channel.value);
+    if (style === 'embed' && ch && !ch.embed) toast('LumenBot can’t post cards in that channel (no Embed Links).', false);
+    count();
+  }));
+  f.text.addEventListener('input', count);
+  box.addEventListener('click', (e) => { if (e.target === box || e.target.matches('[data-close]')) box.remove(); });
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Sending…';
+    try {
+      const r = await api('/api/action', { action: 'send_message', guild: gid, target: f.channel.value, style,
+        title: f.ctitle.value, text: f.text.value, label: name });
+      box.remove(); toast(`Sent to #${r.channel}.`);
+    } catch (err) { toast(err.message, false); btn.disabled = false; btn.textContent = 'Send'; }
+  });
+  f.text.focus();
+}
+
+function composeTwitch(login) {
+  const box = document.createElement('div'); box.className = 'modal';
+  box.innerHTML = `<div class="box"><h3>💬 Message twitch.tv/${esc(login)}</h3><form class="compose" id="tf">
+    <label>Message</label><textarea class="in" name="text" maxlength="480" placeholder="What should LumenBot say in chat?" required style="min-height:110px"></textarea>
+    <div class="foot"><span class="hint">Sent as the LumenBot Twitch account. One line; start with /me for an action message. <span class="cnt">0 / 480</span></span>
+      <div style="display:flex;gap:8px"><button type="button" class="btn btn-ghost btn-sm" data-close>Cancel</button><button class="btn btn-gold btn-sm" type="submit">Send</button></div></div>
+  </form></div>`;
+  document.body.appendChild(box);
+  const f = box.querySelector('#tf'), cnt = box.querySelector('.cnt');
+  f.text.addEventListener('input', () => { const n = f.text.value.length; cnt.textContent = `${n} / 480`; cnt.classList.toggle('over', n > 480); });
+  box.addEventListener('click', (e) => { if (e.target === box || e.target.matches('[data-close]')) box.remove(); });
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Sending…';
+    try { await api('/api/action', { action: 'send_twitch', target: login, text: f.text.value }); box.remove(); toast(`Sent to twitch.tv/${login}.`); }
+    catch (err) { toast(err.message, false); btn.disabled = false; btn.textContent = 'Send'; }
+  });
+  f.text.focus();
+}
+
+async function review(uid, login) {
+  const d = await api('/api/twitch/' + uid);
+  const box = document.createElement('div'); box.className = 'modal';
+  const draw = (d) => box.innerHTML = `<div class="box"><h3>twitch.tv/${esc(login)}</h3>
+    <div class="a-sec" style="margin-top:0">Custom commands (${d.commands.length})</div>
+    ${d.commands.map((c) => `<div class="item"><div style="flex:1"><code>!${esc(c.name)}</code> ${c.enabled ? '' : '<span class="tagp">off</span>'}<span class="tagp">${c.uses}× used</span><p>${esc(c.response)}</p></div>
+      <button class="btn btn-danger btn-sm" data-del="delete_custom" data-id="${c.id}">Delete</button></div>`).join('') || '<p class="muted">None.</p>'}
+    <div class="a-sec">Timed messages (${d.timers.length})</div>
+    ${d.timers.map((t) => `<div class="item"><div style="flex:1"><span class="tagp live">every ${t.every} min</span>${t.enabled ? '' : '<span class="tagp">off</span>'}<p>${esc(t.message)}</p></div>
+      <button class="btn btn-danger btn-sm" data-del="delete_timer" data-id="${t.id}">Delete</button></div>`).join('') || '<p class="muted">None.</p>'}
+    <div style="text-align:right;margin-top:14px"><button class="btn btn-ghost btn-sm" id="mclose">Close</button></div></div>`;
+  draw(d); document.body.appendChild(box);
+  box.addEventListener('click', async (e) => {
+    if (e.target === box || e.target.id === 'mclose') { box.remove(); load(); return; }
+    const del = e.target.closest('[data-del]');
+    if (del && confirm('Delete this?')) {
+      try { await api('/api/action', { action: del.dataset.del, target: `${uid}:${del.dataset.id}`, label: login }); toast('Deleted.'); draw(await api('/api/twitch/' + uid)); }
+      catch (err) { toast(err.message, false); }
+    }
+  });
+}
+
+async function boot() {
+  const me = await fetch('/api/me').then((r) => r.json()).catch(() => ({}));
+  if (!me.signed_in) return showLogin(me.configured === false ? 'No admin login is set up on the server yet.' : '');
+  shell(); load();
+}
+boot();
+</script>
+</body>
+</html>
