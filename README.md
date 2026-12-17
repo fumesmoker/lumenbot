@@ -1,6 +1,28 @@
+<img align="left" src="assets/icon.png" width="72" alt="LumenBot">
+
 # LumenBot
 
-Open-source (MIT). A Discord bot that tracks **League of Legends** and **Valorant** games for linked accounts:
+A Discord and Twitch bot for League of Legends and Valorant.
+
+<br clear="left">
+
+**[Add it to Discord →](https://lumenbot.2-28-43-112.sslip.io/)** &nbsp;·&nbsp; **[Twitch commands →](https://lumenbot.2-28-43-112.sslip.io/twitch)**
+
+It posts every ranked game in your server with the LP or RR it won or lost. Riot's match data doesn't say how much LP a game was worth, so the bot works it out itself, promotions and dodges included.
+
+On Twitch it answers `!rank`, `!today` and `!lastgame`, runs custom commands and timers, and lets chat set off jumpscare sounds that play straight into OBS. Streamers and their mods set it all up on the web dashboard.
+
+<sub>Python · discord.py · aiohttp · SQLite · open-source under MIT</sub>
+
+<br>
+
+---
+
+<br>
+
+## Discord
+
+The bot tracks games for every linked account:
 - posts every new game (win/loss, champion/agent, K/D/A, CS or ACS/HS%, **LP/RR gained or lost**, current rank, promotions)
 - `/stats`: games, winrate, average K/D/A, net LP/RR, rank progress and most-played picks over 24h, 7d, 30d or all time
 - `/recent`: your last 10 games
