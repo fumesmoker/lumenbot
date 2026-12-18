@@ -355,6 +355,7 @@ class Web:
             except Exception:
                 log.exception("Removing the channel-points redeem failed")
             self._forget_files(self.db.user_sound_delete(s["discord_id"]))
+            self.bot.songs.hub.kick(s["discord_id"])
             self.db.twitch_unlink(s["discord_id"])
         else:
             return web.json_response({"error": "Unknown action."}, status=400)
@@ -392,7 +393,8 @@ class Web:
             "joined": bool(chat and link["twitch_login"] in chat.joined), "bot_login": (self.bot.twitch_auth.bot or {}).get("login") if self.bot.twitch_auth else None,
             "role": role, "mods_manage": bool(link["mods_manage"]),
             "sections": {**{k: k not in self.db.twitch_sections_off(link) for k in self.db.SECTIONS},
-                         "sounds": not (self.db.sound_get(owner) and not self.db.sound_get(owner)["enabled"])},
+                         "sounds": not (self.db.sound_get(owner) and not self.db.sound_get(owner)["enabled"]),
+                         "songs": bool(self.bot.songs.settings(owner)["enabled"])},
             "builtins": [{"key": k, "desc": d, "on": k not in off} for k, d in BUILTINS],
             "commands": [{"id": c["id"], "name": c["name"], "response": c["response"], "cooldown": c["cooldown"],
                           "enabled": bool(c["enabled"]), "uses": c["uses"]} for c in self.db.twitch_customs(owner)],
@@ -540,6 +542,138 @@ class Web:
             "listening": bool(r["sub_id"]), "error": r["last_error"] if role == "owner" else None}
         return view
 
+    # ---------------- song requests ----------------
+    def _song_row(self, r, i=None):
+        return {"id": r["id"], "n": i, "source": r["source"], "url": r["url"], "title": r["title"], "author": r["author"],
+                "seconds": r["seconds"], "by": r["user_name"], "status": r["status"]}
+
+    async def api_twitch_songs(self, request):
+        from songs import LIMITS, SONG_WHO
+        s, link, role = self._tw_link(request, request.query.get("channel"))
+        uid, songs = link["discord_id"], self.bot.songs
+        st = songs.settings(uid)
+        cur = self.db.song_current(uid)
+        at, length = songs.position(uid, cur)
+        data = {
+            "settings": {k: st[k] for k in ("enabled", "who", "max_seconds", "per_user", "queue_max", "cooldown", "voteskip",
+                                             "approval", "announce", "youtube", "soundcloud", "volume", "paused", "video", "card_clear")},
+            "blocked": st["blocked_list"], "who_options": SONG_WHO, "limits": LIMITS,
+            "connected": songs.hub.connected(uid),
+            "now": dict(self._song_row(cur), at=at, length=length) if cur else None,
+            "queue": [self._song_row(r, i) for i, r in enumerate(self.db.song_queue(uid), 1)],
+            "history": [self._song_row(r) for r in self.db.song_history(uid)],
+        }
+        if role == "owner":
+            data["url"] = f"/overlay/{self.db.sound_token(uid)}/songs"
+        return web.json_response(data)
+
+    async def _song_action(self, uid, role, action, body, err, as_int):
+        from songs import LIMITS, SONG_WHO
+        songs = self.bot.songs
+        sid = body.get("id")
+        if action == "song_save":
+            pick = lambda k, d: (lambda v: v if v in LIMITS[k] else d)(as_int(body.get(k), -1, 100000, d))
+            words = body.get("blocked") or []
+            if isinstance(words, str):
+                words = re.split(r"[,\n]", words)
+            words = sorted({" ".join(str(w).lower().split())[:40] for w in words if str(w).strip()})[:50]
+            if not body.get("youtube") and not body.get("soundcloud"):
+                return err("Allow at least one of YouTube or SoundCloud.")
+            self.db.song_settings_save(
+                uid, who=body.get("who") if body.get("who") in SONG_WHO else "everyone",
+                max_seconds=pick("max_seconds", 360), per_user=pick("per_user", 2), queue_max=pick("queue_max", 25),
+                cooldown=pick("cooldown", 30), voteskip=pick("voteskip", 3), approval=int(bool(body.get("approval"))),
+                announce=int(bool(body.get("announce"))), youtube=int(bool(body.get("youtube"))),
+                soundcloud=int(bool(body.get("soundcloud"))), video=int(bool(body.get("video", True))), blocked=json.dumps(words),
+                card_clear=as_int(body.get("card_clear"), 0, 100, 0))
+            songs.hub.send(uid, "video", {"video": int(bool(body.get("video", True))), "card_clear": as_int(body.get("card_clear"), 0, 100, 0)})
+            await songs.advance(uid)
+        elif action == "song_video":
+            self.db.song_settings_save(uid, video=int(bool(body.get("on"))))
+            songs.hub.send(uid, "video", {"video": int(bool(body.get("on")))})
+        elif action == "song_volume":
+            v = as_int(body.get("volume"), 0, 100, 40)
+            self.db.song_settings_save(uid, volume=v)
+            songs.hub.send(uid, "volume", {"volume": v})
+        elif action == "song_pause":
+            await songs.set_paused(uid, bool(body.get("paused")))
+        elif action == "song_skip":
+            if not self.db.song_current(uid):
+                return err("Nothing is playing.")
+            await songs.skip(uid)
+        elif action == "song_remove":
+            row = self.db.song_get(uid, sid)
+            if not row or row["status"] not in ("queued", "approval"):
+                return err("That song isn't in the queue any more.")
+            self.db.song_set_status(sid, "removed")
+            songs.push_queue(uid)
+        elif action == "song_approve":
+            row = self.db.song_get(uid, sid)
+            if not row or row["status"] != "approval":
+                return err("That song isn't waiting for approval.")
+            self.db.song_set_status(sid, "queued")
+            await songs.advance(uid)
+        elif action == "song_move":
+            if body.get("where") not in ("up", "down", "top") or not self.db.song_move(uid, sid, body.get("where")):
+                return err("That song isn't in the queue any more.")
+            songs.push_queue(uid)
+        elif action == "song_clear":
+            self.db.song_clear(uid)
+            songs.push_queue(uid)
+        else:
+            return err("Unknown action.")
+        return web.json_response({"ok": True})
+
+    async def songs_page(self, request):
+        self._overlay_row(request)
+        resp = self._private(web.FileResponse(WEB_DIR / "songs.html"))
+        resp.headers["Referrer-Policy"] = "strict-origin"      # YouTube's player needs to know the site; the secret path is never sent
+        return resp
+
+    async def songs_events(self, request):
+        row = self._overlay_row(request)
+        uid, token = row["discord_id"], row["overlay_token"]
+        hub = self.bot.songs.hub
+        q = hub.subscribe(uid)
+        if q is None:
+            raise web.HTTPTooManyRequests(text="Too many song players are open for this channel.")
+        resp = self._private(web.StreamResponse(headers={"Content-Type": "text/event-stream", "X-Accel-Buffering": "no",
+                                                         "Content-Encoding": "identity"}))
+        try:
+            await resp.prepare(request)
+            await resp.write(b"retry: 5000\nevent: hello\ndata: {}\n\n")
+            asyncio.create_task(self.bot.songs.connected(uid))
+            while True:
+                try:
+                    item = await asyncio.wait_for(q.get(), 25)
+                except asyncio.TimeoutError:
+                    if not self.db.sound_by_token(token):
+                        await resp.write(b"event: bye\ndata: {}\n\n")
+                        break
+                    await resp.write(b": ping\n\n")
+                    continue
+                if item is None:
+                    await resp.write(b"event: bye\ndata: {}\n\n")
+                    break
+                kind, data = item
+                await resp.write(f"event: {kind}\ndata: {json.dumps(data)}\n\n".encode())
+        except (ConnectionResetError, ConnectionError):
+            pass
+        finally:
+            hub.unsubscribe(uid, q)
+        return resp
+
+    async def songs_report(self, request):
+        row = self._overlay_row(request)
+        try:
+            body = json.loads((await request.content.read(2048)) or b"{}")
+        except ValueError:
+            raise web.HTTPBadRequest()
+        if not isinstance(body, dict) or body.get("kind") not in ("started", "ended", "error", "position") or type(body.get("id")) is not int:
+            raise web.HTTPBadRequest()
+        await self.bot.songs.report(row["discord_id"], body)
+        return self._private(web.Response(status=204))
+
     async def _reward_refresh(self, uid):
         """Pick up changes made on Twitch (at most once a minute per streamer)."""
         if time.time() - self._tw_test.get(("reward", uid), 0) < 60:
@@ -642,6 +776,13 @@ class Web:
             key, on = body.get("key"), bool(body.get("on"))
             if key == "sounds":
                 self.db.sound_set_enabled(uid, on)
+            elif key == "songs":
+                self.db.song_settings_save(uid, enabled=int(on))
+                if on:
+                    await self.bot.songs.advance(uid)
+                else:
+                    await self.bot.songs.skip(uid) if self.db.song_current(uid) else None
+                    self.bot.songs.hub.send(uid, "idle")
             elif key in self.db.SECTIONS:
                 self.db.twitch_set_section(uid, key, on)
             else:
@@ -717,6 +858,9 @@ class Web:
                 return err("Only the streamer can change this.")
             self.db.sound_token(uid, new=True)
             self.bot.overlay.kick(uid)
+            self.bot.songs.hub.kick(uid)
+        elif action.startswith("song_"):
+            return await self._song_action(uid, role, action, body, err, as_int)
         elif action in ("reward_save", "reward_delete", "reward_disconnect"):
             from rewards import COOLDOWNS, RewardError
             if role != "owner":
@@ -1045,6 +1189,8 @@ class Web:
             web.post("/api/twitch/sound-upload", self.api_twitch_sound_upload),
             web.get("/overlay/{token}", self.overlay_page), web.get("/overlay/{token}/events", self.overlay_events),
             web.get("/overlay/{token}/sound/{n}", self.overlay_sound),
+            web.get("/overlay/{token}/songs", self.songs_page), web.get("/overlay/{token}/songs/events", self.songs_events),
+            web.post("/overlay/{token}/songs/report", self.songs_report), web.get("/api/twitch/songs", self.api_twitch_songs),
             web.get("/api/guild/{gid}", self.api_guild),
             web.post("/api/guild/{gid}/link", self.api_link),
             web.post("/api/guild/{gid}/link/verify", self.api_link_verify),

@@ -626,3 +626,20 @@ body.hub .twmods{margin-bottom:18px}
 .sect-note{margin:-6px 0 14px;font-size:13px;color:var(--dim);padding:8px 12px;border-radius:10px;background:rgba(255,255,255,.04);border:1px dashed var(--line)}
 .card.sect-off > :not(.head):not(.sect-note){opacity:.4;pointer-events:none;filter:grayscale(.6);user-select:none}
 .card.sect-off .head h3{opacity:.6}
+.sr-now{padding:12px 14px;border-radius:12px;background:rgba(145,70,255,.07);border:1px solid rgba(145,70,255,.22)}
+.sr-now-t a{display:block;font-weight:600;color:var(--text);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sr-now-t span{display:block;font-size:12.5px;margin-top:2px}
+.sr-prog{height:4px;border-radius:4px;background:rgba(255,255,255,.1);margin-top:10px;overflow:hidden}
+.sr-prog i{display:block;height:100%;background:linear-gradient(90deg,#b794ff,#e8b04b)}
+.sr-time{font-size:12px;margin-top:6px}
+.sr-ctrl{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
+.sr-vol{display:flex;align-items:center;gap:8px;font-size:13px;margin-left:auto}
+.sr-vol input{width:140px}
+.sr-n{display:inline-block;min-width:22px;color:var(--faint);font-size:12px;font-weight:700}
+.twrow-main a{color:var(--text);text-decoration:none;font-weight:600}
+.sr-wait{border-color:rgba(232,176,75,.35)}
+.sr-hist{margin-top:12px;font-size:13px}
+.sr-hist summary{cursor:pointer;color:var(--dim)}
+.sr-h{padding:4px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sr-h a{color:var(--text)}
+.sr-checks{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:6px}

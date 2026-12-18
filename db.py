@@ -160,6 +160,44 @@ CREATE TABLE IF NOT EXISTS twitch_user_sounds ( -- sounds a streamer (or their m
 );
 CREATE INDEX IF NOT EXISTS twitch_user_sounds_owner ON twitch_user_sounds(discord_id);
 
+CREATE TABLE IF NOT EXISTS song_settings (    -- song requests, per channel
+    discord_id  INTEGER PRIMARY KEY,
+    enabled     INTEGER NOT NULL DEFAULT 1,
+    who         TEXT    NOT NULL DEFAULT 'everyone',
+    max_seconds INTEGER NOT NULL DEFAULT 360,          -- 0 = no limit
+    per_user    INTEGER NOT NULL DEFAULT 2,            -- songs one viewer may have in the queue
+    queue_max   INTEGER NOT NULL DEFAULT 25,
+    cooldown    INTEGER NOT NULL DEFAULT 30,           -- seconds between one viewer's requests
+    voteskip    INTEGER NOT NULL DEFAULT 3,            -- votes needed for !voteskip, 0 = off
+    approval    INTEGER NOT NULL DEFAULT 0,            -- requests wait for a mod to approve them
+    announce    INTEGER NOT NULL DEFAULT 1,            -- "Now playing" in chat
+    youtube     INTEGER NOT NULL DEFAULT 1,
+    soundcloud  INTEGER NOT NULL DEFAULT 1,
+    volume      INTEGER NOT NULL DEFAULT 40,
+    paused      INTEGER NOT NULL DEFAULT 0,
+    video       INTEGER NOT NULL DEFAULT 1,            -- 1 = full-size video, 0 = small player (200x200, YouTube's minimum)
+    card_clear  INTEGER NOT NULL DEFAULT 0,            -- now-playing card transparency, 0-100 (100 = invisible)
+    blocked     TEXT    NOT NULL DEFAULT '[]'          -- words; a request whose title or artist has one is refused
+);
+
+CREATE TABLE IF NOT EXISTS song_queue (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    discord_id  INTEGER NOT NULL,
+    source      TEXT    NOT NULL,                      -- youtube | soundcloud
+    ref         TEXT    NOT NULL,                      -- video id, or the SoundCloud API track URL
+    url         TEXT    NOT NULL,
+    title       TEXT    NOT NULL,
+    author      TEXT,
+    seconds     REAL,
+    user_name   TEXT    NOT NULL,
+    user_id     TEXT    NOT NULL,
+    status      TEXT    NOT NULL,                      -- approval | queued | playing | played | skipped | rejected | removed
+    sort        REAL    NOT NULL,
+    created_at  INTEGER NOT NULL,
+    done_at     INTEGER
+);
+CREATE INDEX IF NOT EXISTS song_queue_channel ON song_queue(discord_id, status);
+
 CREATE TABLE IF NOT EXISTS twitch_rewards (   -- channel-points redeem that plays a jumpscare sound
     discord_id    INTEGER PRIMARY KEY,
     twitch_id     TEXT    NOT NULL,
@@ -950,6 +988,85 @@ class DB:
         self.conn.commit()
         return sorted({r["file"] for r in rows if not self.user_sound_by_hash(file=r["file"])})
 
+    # ----- song requests -----
+    SONG_FIELDS = {"enabled", "who", "max_seconds", "per_user", "queue_max", "cooldown", "voteskip", "approval",
+                   "announce", "youtube", "soundcloud", "volume", "paused", "video", "card_clear", "blocked"}
+
+    def song_settings(self, discord_id):
+        return self.conn.execute("SELECT * FROM song_settings WHERE discord_id=?", (discord_id,)).fetchone()
+
+    def song_settings_save(self, discord_id, **fields):
+        bad = set(fields) - self.SONG_FIELDS
+        assert not bad, bad
+        self.conn.execute("INSERT OR IGNORE INTO song_settings (discord_id) VALUES (?)", (discord_id,))
+        if fields:
+            self.conn.execute(f"UPDATE song_settings SET {', '.join(k + '=?' for k in fields)} WHERE discord_id=?",
+                              (*fields.values(), discord_id))
+        self.conn.commit()
+
+    def song_add(self, discord_id, info, user_name, user_id, status):
+        top = self.conn.execute("SELECT MAX(sort) FROM song_queue WHERE discord_id=?", (discord_id,)).fetchone()[0] or 0
+        self.conn.execute(
+            "INSERT INTO song_queue (discord_id, source, ref, url, title, author, user_name, user_id, status, sort, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (discord_id, info["source"], info["ref"], info["url"], info["title"], info["author"], user_name, str(user_id),
+             status, top + 1, int(time.time())))
+        # keep the last 100 finished songs per channel for the history list
+        self.conn.execute(
+            "DELETE FROM song_queue WHERE discord_id=? AND status IN ('played','skipped','rejected','removed') AND id NOT IN "
+            "(SELECT id FROM song_queue WHERE discord_id=? AND status IN ('played','skipped','rejected','removed') "
+            "ORDER BY id DESC LIMIT 100)", (discord_id, discord_id))
+        self.conn.commit()
+
+    def song_queue(self, discord_id, only_ready=False):
+        """Waiting songs in play order (approved ones; with only_ready=False also those waiting for approval)."""
+        states = "('queued')" if only_ready else "('queued','approval')"
+        return self.conn.execute(f"SELECT * FROM song_queue WHERE discord_id=? AND status IN {states} ORDER BY sort, id",
+                                 (discord_id,)).fetchall()
+
+    def song_current(self, discord_id):
+        return self.conn.execute("SELECT * FROM song_queue WHERE discord_id=? AND status='playing' ORDER BY id DESC LIMIT 1",
+                                 (discord_id,)).fetchone()
+
+    def song_get(self, discord_id, song_id):
+        return self.conn.execute("SELECT * FROM song_queue WHERE discord_id=? AND id=?", (discord_id, song_id)).fetchone()
+
+    def song_history(self, discord_id, limit=10):
+        return self.conn.execute("SELECT * FROM song_queue WHERE discord_id=? AND status IN ('played','skipped','rejected') "
+                                 "ORDER BY done_at DESC, id DESC LIMIT ?", (discord_id, limit)).fetchall()
+
+    def song_set_status(self, song_id, status):
+        done = int(time.time()) if status in ("played", "skipped", "rejected", "removed") else None
+        self.conn.execute("UPDATE song_queue SET status=?, done_at=COALESCE(?, done_at) WHERE id=?", (status, done, song_id))
+        self.conn.commit()
+
+    def song_set_seconds(self, song_id, seconds):
+        self.conn.execute("UPDATE song_queue SET seconds=? WHERE id=?", (seconds, song_id))
+        self.conn.commit()
+
+    def song_move(self, discord_id, song_id, where: str) -> bool:
+        """Move a waiting song 'up', 'down' or to the 'top' of the queue."""
+        q = self.song_queue(discord_id)
+        i = next((i for i, r in enumerate(q) if r["id"] == song_id), None)
+        if i is None:
+            return False
+        if where == "top":
+            new = q[0]["sort"] - 1
+        elif where == "up" and i > 0:
+            new = (q[i - 1]["sort"] + (q[i - 2]["sort"] if i > 1 else q[i - 1]["sort"] - 1)) / 2
+        elif where == "down" and i < len(q) - 1:
+            new = (q[i + 1]["sort"] + (q[i + 2]["sort"] if i + 2 < len(q) else q[i + 1]["sort"] + 1)) / 2
+        else:
+            return True
+        self.conn.execute("UPDATE song_queue SET sort=? WHERE id=?", (new, song_id))
+        self.conn.commit()
+        return True
+
+    def song_clear(self, discord_id):
+        self.conn.execute("UPDATE song_queue SET status='removed', done_at=? WHERE discord_id=? AND status IN ('queued','approval')",
+                          (int(time.time()), discord_id))
+        self.conn.commit()
+
     # ----- channel-points redeem -----
     REWARD_FIELDS = {"reward_id", "sub_id", "title", "cost", "cooldown", "per_stream", "per_user", "ask_number",
                      "enabled", "prompt_count", "last_error"}
@@ -999,6 +1116,8 @@ class DB:
 
     def twitch_unlink(self, discord_id):
         self.conn.execute("DELETE FROM twitch_rewards WHERE discord_id=?", (discord_id,))
+        self.conn.execute("DELETE FROM song_queue WHERE discord_id=?", (discord_id,))
+        self.conn.execute("DELETE FROM song_settings WHERE discord_id=?", (discord_id,))
         self.conn.execute("DELETE FROM twitch_sound WHERE discord_id=?", (discord_id,))
         self.conn.execute("DELETE FROM twitch_mod_access WHERE discord_id=?", (discord_id,))
         self.conn.execute("DELETE FROM twitch_timers WHERE discord_id=?", (discord_id,))

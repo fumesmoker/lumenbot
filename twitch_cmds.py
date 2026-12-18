@@ -42,11 +42,12 @@ BUILTINS = [
     ("addcom", "Mods can add, edit and delete custom commands in chat (!addcom, !editcom, !delcom)"),
     ("addtimer", "Mods can add, list and delete timed messages in chat (!addtimer, !timers, !deltimer)"),
     ("playsound", "Play a jumpscare sound on stream through your OBS overlay"),
+    ("sr", "Song requests: !sr <YouTube or SoundCloud link>, !song, !queue, !wrongsong, !voteskip (mods: !skip)"),
 ]
 SOUND_WHO = {"everyone": "Everyone", "subs": "Subs, VIPs and mods", "mods": "Mods only"}
 TW_LIMITS = {"commands": 25, "timers": 10, "message": 400, "every_min": 5, "every_max": 240}
 MOD_ONLY = {"addcom", "addtimer"}
-SECTION_OWN = {"addcom", "addtimer", "playsound"}       # built-ins that follow their own dashboard section, not "Built-in commands"                       # built-ins only the streamer and mods can use, left out of !lumen
+SECTION_OWN = {"addcom", "addtimer", "playsound", "sr"}       # built-ins that follow their own dashboard section, not "Built-in commands"                       # built-ins only the streamer and mods can use, left out of !lumen
 BUILTIN_KEY = {"!rank": "rank", "!elo": "rank", "!lastgame": "lastgame", "!score": "score", "!today": "today", "!mmr": "mmr",
                "!cutoff": "cutoff", "!opgg": "opgg", "!op.gg": "opgg", "!bans": "bans", "!runes": "runes",
                "!average": "average", "!avg": "average", "!autofills": "autofills", "!autofill": "autofills",
@@ -54,7 +55,9 @@ BUILTIN_KEY = {"!rank": "rank", "!elo": "rank", "!lastgame": "lastgame", "!score
                "!lumen": "lumen", "!commands": "lumen", "!lumenbot": "lumen",
                "!addcom": "addcom", "!editcom": "addcom", "!delcom": "addcom",
                "!addtimer": "addtimer", "!timers": "addtimer", "!deltimer": "addtimer",
-               "!playsound": "playsound", "!sound": "playsound", "!jumpscare": "playsound"}
+               "!playsound": "playsound", "!sound": "playsound", "!jumpscare": "playsound",
+               "!sr": "sr", "!songrequest": "sr", "!song": "sr", "!currentsong": "sr", "!np": "sr", "!queue": "sr",
+               "!songs": "sr", "!wrongsong": "sr", "!removesong": "sr", "!skip": "sr", "!skipsong": "sr", "!voteskip": "sr"}
 RESERVED = set(k.lstrip("!") for k in BUILTIN_KEY)
 SIDE = {100: "🔵", 200: "🔴"}
 ROLE_NAMES = {"TOP": "Top", "JUNGLE": "Jungle", "MIDDLE": "Mid", "BOTTOM": "ADC", "UTILITY": "Support"}
@@ -193,6 +196,7 @@ class TwitchCommands:
             "!addtimer": self.addtimer, "!timers": self.timers, "!deltimer": self.deltimer,
             "!playsound": self.playsound, "!sound": self.playsound, "!jumpscare": self.playsound,
             "!as": self.as_, "!pros": self.pros, "!autofills": self.autofills, "!autofill": self.autofills,
+            **{k: self.songcmd for k, v in BUILTIN_KEY.items() if v == "sr"},
         }
 
     # ---------------- plumbing ----------------
@@ -220,6 +224,8 @@ class TwitchCommands:
             return fn(link, arg.strip(), user)
         if fn == self.playsound:
             return await self.playsound(link, arg.strip(), user, tags, channel)
+        if fn == self.songcmd:
+            return await self.songcmd(name, link, arg.strip(), user, tags, channel)
         key = (channel, name + " " + arg.lower().strip())
         if time.time() - self.cooldown.get(key, 0) < 5:
             return None                              # same command spammed: answer once every 5 s
@@ -323,7 +329,7 @@ class TwitchCommands:
         off = self.db.twitch_disabled(link)
         sections = self.db.twitch_sections_off(link)
         names = [f"!{k}" for k, _ in BUILTINS if k not in off and k != "lumen" and k not in MOD_ONLY
-                 and (k == "playsound" or "builtins" not in sections)]
+                 and (k in SECTION_OWN or "builtins" not in sections)]
         if "commands" not in sections:
             names += [f"!{c['name']}" for c in self.db.twitch_customs(link["discord_id"]) if c["enabled"]]
         return f"LumenBot commands: {' '.join(names)} · {site_host()}"
@@ -404,6 +410,36 @@ class TwitchCommands:
         self.db.sound_played(link["discord_id"], time.time())
         log.info("#%s: %s played %s", link["twitch_login"], user, msg)
         return f"🔊 {user} set off a jumpscare ({msg})!"
+
+    # ---------------- song requests ----------------
+    async def songcmd(self, name: str, link, arg: str, user: str, tags: dict | None = None, channel: str = "") -> str | None:
+        songs = getattr(self.bot, "songs", None)
+        tags = tags or {}
+        if not songs or not songs.settings(link["discord_id"])["enabled"]:
+            return None
+        uid, uid_tw = link["discord_id"], tags.get("user-id") or user.lower()
+        mod = is_mod(tags, channel)
+        if name in ("!sr", "!songrequest"):
+            return await songs.request(link, user, uid_tw, arg, mod, is_sub(tags))
+        key = (channel, name)
+        if name not in ("!voteskip",) and time.time() - self.cooldown.get(key, 0) < 3:
+            return None
+        self.cooldown[key] = time.time()
+        if name in ("!song", "!currentsong", "!np"):
+            return songs.song_text(uid, user)
+        if name in ("!queue", "!songs"):
+            return songs.queue_text(uid, user)
+        if name in ("!wrongsong", "!removesong"):
+            return songs.wrongsong(uid, user, uid_tw)
+        if name == "!voteskip":
+            return await songs.voteskip(uid, user, uid_tw)
+        if name in ("!skip", "!skipsong") and mod:
+            cur = songs.now_playing(uid)
+            if not cur:
+                return None
+            await songs.skip(uid)
+            return f"⏭️ Skipped {cur['title'][:60]}."
+        return None
 
     # ---------------- timed messages from chat (streamer and mods) ----------------
     def addtimer(self, link, arg: str, user: str) -> str:

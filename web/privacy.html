@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Privacy Policy · LumenBot</title><link rel="icon" href="/static/img/lumen-icon.png">
-<link rel="stylesheet" href="/static/site.css?v=1797561037"></head>
+<link rel="stylesheet" href="/static/site.css?v=1797561709"></head>
 <body>
 <nav class="nav"><div class="container">
   <a href="/" class="logo"><span class="logo-mark"></span><span>Lumen<b>Bot</b></span></a>
@@ -24,6 +24,7 @@
 <li><b>Twitch mod access (only if you use it):</b> if you verify as a Twitch moderator on the dashboard, we store your Twitch user ID and name and the list of channel IDs Twitch says you moderate, so you can manage LumenBot for them. We don’t keep your Twitch sign-in token. The check expires after 24 hours.</li>
 <li><b>Jumpscare sounds (only if you set them up):</b> who may use <code>!playsound</code>, its cooldown, when a sound last played, and the secret code in your OBS overlay link. The overlay page only receives which sound to play and the Twitch name of whoever triggered it; nothing is sent back from OBS, and you can replace the link at any time on the dashboard.</li>
 <li><b>Uploaded sounds (only if you upload any):</b> the sound file, re-encoded as an mp3 with its metadata removed, its name, its length, a fingerprint of the original file (used to spot duplicates), and the Discord name of whoever uploaded it. If two channels upload the same sound it's stored once. Deleting a sound, or disconnecting your channel, removes it; the file itself is deleted once no channel uses it.</li>
+<li><b>Song requests (only if you use them):</b> each requested link with its title and artist (from YouTube's or SoundCloud's public embed information), the Twitch name and user ID of who requested it, and when it played. Finished songs are kept as a history of the last 100 per channel. The song player in OBS uses YouTube's and SoundCloud's own embedded players, which are covered by their privacy policies.</li>
 <li><b>Channel-points redeem (only if you allow it):</b> Twitch login tokens that let LumenBot manage the one reward it creates on your channel (scope <code>channel:manage:redemptions</code>), plus that reward's settings. When a viewer redeems it, Twitch sends LumenBot their display name and what they typed; LumenBot uses it to play the sound and mark the redemption done or refunded, and doesn't keep it. Removing access on the dashboard deletes the reward and the tokens and hands the permission back to Twitch.</li>
 <li><b>Game history for linked accounts:</b> match ID, time, queue, champion or agent, win or loss, kills, deaths and assists, a few extra stats (such as CS, damage, map and score), LP or RR changes, and rank.</li>
 </ul></div>

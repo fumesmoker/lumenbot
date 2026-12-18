@@ -53,7 +53,7 @@ async function openTwitch(channel = null) {
   renderServers();
   markTw();
   history.replaceState(null, '', '/dashboard?twitch' + (channel ? '=' + encodeURIComponent(channel) : ''));
-  try { tw.data = await api('/api/twitch/custom' + twQ()); renderTwitch(); }
+  try { [tw.data, tw.songs] = await Promise.all([api('/api/twitch/custom' + twQ()), api('/api/twitch/songs' + twQ()).catch(() => null)]); renderTwitch(); songPoll(); }
   catch (e) { $('#main').innerHTML = `<div class="empty"><h2>Couldn’t load your Twitch settings</h2><p>${esc(e.message)}</p></div>`; }
 }
 
@@ -80,6 +80,7 @@ const SECTION_OFF = {
   commands: 'Custom commands are off: LumenBot ignores them, and !addcom, !editcom and !delcom, in chat.',
   timers: 'Timed messages are off: nothing is posted on a schedule.',
   sounds: 'Jumpscare sounds are off: !playsound is ignored, and channel-points redeems are refunded.',
+  songs: 'Song requests are off: !sr and the other song commands are ignored, and the player stops.',
   builtins: 'Built-in commands are off: LumenBot ignores !rank, !lastgame and the rest (sounds, custom commands and timers follow their own switches).',
 };
 const secOn = (key) => !tw.data.sections || tw.data.sections[key] !== false;
@@ -132,6 +133,132 @@ function rewardBox() {
         ${r.made ? '<button class="linkbtn" type="button" id="rewarddel">Delete redeem</button>' : ''}
         <button class="linkbtn" type="button" id="rewardoff">Remove LumenBot’s channel-points access</button></div>
     </form></div>`;
+}
+
+// ---------------- song requests ----------------
+const mmss = (s) => { s = Math.max(0, Math.round(s || 0)); return s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const srcIcon = (x) => x === 'youtube' ? '▶️' : '☁️';
+
+function songPoll() {
+  clearInterval(tw.songTimer);
+  tw.songTimer = setInterval(async () => {
+    if (state.view !== 'twitch' || document.hidden || !document.getElementById('songlive')) return;
+    try { tw.songs = await api('/api/twitch/songs' + twQ()); const el = document.getElementById('songlive'); if (el) el.innerHTML = songLive(); const p = document.getElementById('songpill'); if (p) p.outerHTML = songPill(); }
+    catch (_) {}
+  }, 4000);
+}
+const songPill = () => tw.songs && tw.songs.connected ? '<span class="obs-state on" id="songpill">● Player connected</span>' : '<span class="obs-state" id="songpill">○ Player not open</span>';
+
+function songLive() {
+  const d = tw.songs, st = d.settings, n = d.now;
+  const now = n ? `<div class="sr-now">
+      <div class="sr-now-t"><a href="${esc(n.url)}" target="_blank" rel="noopener">${srcIcon(n.source)} ${esc(n.title)}</a>
+        <span class="muted">${n.author ? esc(n.author) + ' · ' : ''}requested by ${esc(n.by)}</span></div>
+      <div class="sr-prog"><i style="width:${n.length ? Math.min(100, 100 * n.at / n.length) : 0}%"></i></div>
+      <div class="sr-time muted">${mmss(n.at)} / ${n.length ? mmss(n.length) : '…'}${st.paused ? ' · ⏸ paused' : ''}</div>
+    </div>` : `<p class="empty-hint">${d.connected ? 'Nothing playing. Requests start straight away.' : 'Nothing playing. Songs play while the player is open in OBS.'}</p>`;
+  const ctrl = `<div class="sr-ctrl">
+      <button class="btn btn-ghost btn-sm" type="button" data-songact="pause">${st.paused ? '▶ Resume' : '⏸ Pause'}</button>
+      <button class="btn btn-ghost btn-sm" type="button" data-songact="skip" ${n ? '' : 'disabled'}>⏭ Skip</button>
+      <label class="sr-vol">🔊 <input type="range" min="0" max="100" step="5" value="${st.volume}" data-songvol> <b>${st.volume}</b></label>
+    </div>`;
+  const q = d.queue.length ? d.queue.map((r, i) => `<div class="twrow ${r.status === 'approval' ? 'sr-wait' : ''}">
+      <div class="twrow-main"><span class="sr-n">${i + 1}</span><a href="${esc(r.url)}" target="_blank" rel="noopener">${srcIcon(r.source)} ${esc(r.title)}</a>
+        <span class="twmeta">${r.author ? esc(r.author) + ' · ' : ''}${esc(r.by)}${r.status === 'approval' ? ' · waiting for approval' : ''}</span></div>
+      <div class="twrow-act">${r.status === 'approval' ? `<button class="iconbtn" data-songapprove="${r.id}" title="Approve">✓</button>` : ''}
+        <button class="iconbtn" data-songmove="${r.id}" data-where="top" title="Play next">⤒</button>
+        <button class="iconbtn" data-songmove="${r.id}" data-where="up" title="Up">↑</button><button class="iconbtn" data-songmove="${r.id}" data-where="down" title="Down">↓</button>
+        <button class="iconbtn del" data-songremove="${r.id}" title="Remove">✕</button></div></div>`).join('')
+    : '<p class="empty-hint">The queue is empty.</p>';
+  const hist = d.history.length ? `<details class="sr-hist"><summary>Recently played</summary>${d.history.map((r) =>
+      `<div class="sr-h"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a> <span class="muted">· ${esc(r.by)}${r.status !== 'played' ? ' · ' + r.status : ''}</span></div>`).join('')}</details>` : '';
+  return `${now}${ctrl}<div class="alts-h" style="margin-top:14px">Queue · ${d.queue.length}/${st.queue_max} ${d.queue.length ? '<button class="linkbtn lib-all" type="button" data-songact="clear">Clear queue</button>' : ''}</div>
+    <div class="twlist">${q}</div>${hist}`;
+}
+
+function songsCard() {
+  const d = tw.songs;
+  if (!d) return '';
+  const st = d.settings, L = d.limits;
+  const opts = (list, cur, lab) => list.map((v) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${lab(v)}</option>`).join('');
+  const setup = d.url ? `<div class="obs-setup">
+      <label class="l">Your song player link <span class="muted">· keep it private</span></label>
+      <div class="obs-link"><input class="in" id="songurl" type="password" readonly value="${esc(location.origin + d.url)}" aria-label="Song player link">
+        <button class="btn btn-ghost btn-sm" type="button" id="songshow">Show</button>
+        <button class="btn btn-gold btn-sm" type="button" id="songcopy">Copy link</button></div>
+      <ol class="obs-steps">
+        <li>In OBS add another <b>Browser</b> source with this link. Width 420, height 330.</li>
+        <li>Tick <b>Control audio via OBS</b>. Set it to <b>Monitor and Output</b> to hear it yourself.</li>
+        <li>It shows the video with a now-playing card. Change the size and card below. The link shares its secret with your sounds overlay, so “Make a new link” above replaces both.</li>
+      </ol></div>` : '';
+  const ck = (name, on, label) => `<label class="rw-check"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}> ${label}</label>`;
+  return `<div class="${sectCls('songs')}"><div class="head"><h3>🎶 Song requests <span class="badge">${d.queue.length} queued</span></h3><div class="head-r">${songPill()}${sectSwitch('songs')}</div></div>${sectNote('songs')}
+    <p class="muted" style="margin:-8px 0 16px;font-size:14px">Viewers type <code>!sr</code> with a YouTube or SoundCloud link. Also <code>!song</code>, <code>!queue</code>, <code>!wrongsong</code> and <code>!voteskip</code>, and mods can <code>!skip</code>. Songs over the length limit, live streams and 30-second previews are skipped as they start.
+      Playing copyrighted music on Twitch can get VODs muted or draw DMCA strikes.</p>
+    ${setup}
+    <div id="songlive">${songLive()}</div>
+    <form class="twform" id="songform" style="margin-top:18px">
+      <div class="alts-h">Rules</div>
+      <div class="twform-row">
+        <div class="twf-cd"><label class="l">Who can request</label><select class="in" name="who">${Object.entries(d.who_options).map(([v, l]) => `<option value="${v}" ${v === st.who ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+        <div class="twf-cd"><label class="l">Longest song</label><select class="in" name="max_seconds">${opts(L.max_seconds, st.max_seconds, (v) => v ? mmss(v) : 'No limit')}</select></div>
+        <div class="twf-cd"><label class="l">Songs per viewer in queue</label><select class="in" name="per_user">${opts(L.per_user, st.per_user, (v) => v)}</select></div>
+      </div>
+      <div class="twform-row">
+        <div class="twf-cd"><label class="l">Queue size</label><select class="in" name="queue_max">${opts(L.queue_max, st.queue_max, (v) => v + ' songs')}</select></div>
+        <div class="twf-cd"><label class="l">Cooldown per viewer</label><select class="in" name="cooldown">${opts(L.cooldown, st.cooldown, (v) => v ? (v < 60 ? v + ' s' : v / 60 + ' min') : 'None')}</select></div>
+        <div class="twf-cd"><label class="l">Votes for !voteskip</label><select class="in" name="voteskip">${opts(L.voteskip, st.voteskip, (v) => v ? v + ' votes' : 'Off')}</select></div>
+      </div>
+      <div class="sr-checks">${ck('youtube', st.youtube, 'YouTube links')}${ck('soundcloud', st.soundcloud, 'SoundCloud links')}
+        ${ck('approval', st.approval, 'Mods approve requests first')}${ck('announce', st.announce, '“Now playing” in chat')}</div>
+      <div class="alts-h" style="margin-top:12px">Look on stream</div>
+      <div class="twform-row">
+        <div class="twf-cd"><label class="l">Video</label><select class="in" name="video"><option value="1" ${st.video ? 'selected' : ''}>Full size (356×200)</option><option value="0" ${st.video ? '' : 'selected'}>Small (200×200)</option></select></div>
+        <div class="twf-range"><label class="l">Card transparency <b id="clearval">${st.card_clear}</b></label><input type="range" class="range" name="card_clear" min="0" max="100" step="5" value="${st.card_clear}"></div>
+      </div>
+      <p class="muted rw-p" style="margin-top:6px">YouTube’s rules require its player to stay visible, so the smallest it can be is 200×200. 100 transparency hides the now-playing card.</p>
+      <label class="l">Blocked words <span class="muted">· requests with one of these in the title or artist are refused (comma-separated)</span></label>
+      <textarea class="in" name="blocked" rows="2" maxlength="2000" placeholder="earrape, 10 hours">${esc(d.blocked.join(', '))}</textarea>
+      <div class="twform-actions"><button class="btn btn-gold btn-sm" type="submit">Save song settings</button></div>
+    </form></div>`;
+}
+
+function bindSongs() {
+  const live = document.getElementById('songlive');
+  if (!live) return;
+  const songDo = async (body, okText) => {
+    try { await api('/api/twitch/custom', Object.assign({ channel: tw.channel }, body)); if (okText) toast(okText);
+      tw.songs = await api('/api/twitch/songs' + twQ()); live.innerHTML = songLive(); return true; }
+    catch (e) { toast(e.message, false); return false; }
+  };
+  live.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.songact === 'pause') songDo({ action: 'song_pause', paused: !tw.songs.settings.paused });
+    else if (b.dataset.songact === 'skip') songDo({ action: 'song_skip' }, 'Skipped.');
+    else if (b.dataset.songact === 'clear') { if (confirm('Remove every song from the queue?')) songDo({ action: 'song_clear' }, 'Queue cleared.'); }
+    else if (b.dataset.songmove) songDo({ action: 'song_move', id: +b.dataset.songmove, where: b.dataset.where });
+    else if (b.dataset.songremove) songDo({ action: 'song_remove', id: +b.dataset.songremove }, 'Removed.');
+    else if (b.dataset.songapprove) songDo({ action: 'song_approve', id: +b.dataset.songapprove }, 'Approved.');
+  });
+  live.addEventListener('input', (e) => { if (e.target.matches('[data-songvol]')) e.target.nextElementSibling.textContent = e.target.value; });
+  live.addEventListener('change', (e) => { if (e.target.matches('[data-songvol]')) songDo({ action: 'song_volume', volume: +e.target.value }); });
+  const f = document.getElementById('songform');
+  const rng = f.elements.card_clear;
+  rng.addEventListener('input', () => { document.getElementById('clearval').textContent = rng.value; });
+  f.addEventListener('submit', (e) => {
+    e.preventDefault(); const x = f.elements;
+    twDo({ action: 'song_save', who: x.who.value, max_seconds: +x.max_seconds.value, per_user: +x.per_user.value,
+      queue_max: +x.queue_max.value, cooldown: +x.cooldown.value, voteskip: +x.voteskip.value, youtube: x.youtube.checked,
+      soundcloud: x.soundcloud.checked, approval: x.approval.checked, announce: x.announce.checked, video: x.video.value === '1',
+      card_clear: +x.card_clear.value, blocked: x.blocked.value }, 'Song settings saved.');
+  });
+  $('#songshow')?.addEventListener('click', (e) => {
+    const i = $('#songurl'); const hide = i.type === 'text'; i.type = hide ? 'password' : 'text'; e.currentTarget.textContent = hide ? 'Show' : 'Hide';
+  });
+  $('#songcopy')?.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('#songurl').value); toast('Link copied. Add it to OBS as a Browser source.'); }
+    catch (_) { const i = $('#songurl'); i.type = 'text'; i.select(); toast('Press Ctrl+C to copy.'); }
+  });
 }
 
 function libraryBox() {
@@ -260,6 +387,7 @@ function renderTwitch() {
       <div class="twlist">${timers}</div>${timerForm()}</div>
 
     ${soundCard()}
+    ${songsCard()}
 
     <div class="${sectCls('builtins')}"><div class="head"><h3>⚙️ Built-in commands</h3>${sectSwitch('builtins')}</div>${sectNote('builtins')}
       <p class="muted" style="margin:-8px 0 16px;font-size:14px">Switch off any LumenBot command you don’t want in your chat. Changes apply straight away.</p>
@@ -269,7 +397,8 @@ function renderTwitch() {
 }
 
 async function twDo(body, okText) {
-  try { await api('/api/twitch/custom', Object.assign({ channel: tw.channel }, body)); if (okText) toast(okText); tw.data = await api('/api/twitch/custom' + twQ()); renderTwitch(); return true; }
+  try { await api('/api/twitch/custom', Object.assign({ channel: tw.channel }, body)); if (okText) toast(okText);
+    [tw.data, tw.songs] = await Promise.all([api('/api/twitch/custom' + twQ()), api('/api/twitch/songs' + twQ()).catch(() => tw.songs)]); renderTwitch(); return true; }
   catch (e) { toast(e.message, false); return false; }
 }
 
@@ -352,9 +481,10 @@ function bindTwitch() {
     } catch (err) { toast(err.message, false); btn.disabled = false; btn.textContent = 'Upload'; }
   });
   document.querySelectorAll('[data-section]').forEach((i) => i.addEventListener('change', () => {
-    const names = { commands: 'Custom commands', timers: 'Timed messages', sounds: 'Jumpscare sounds', builtins: 'Built-in commands' };
+    const names = { commands: 'Custom commands', timers: 'Timed messages', sounds: 'Jumpscare sounds', songs: 'Song requests', builtins: 'Built-in commands' };
     twDo({ action: 'section', key: i.dataset.section, on: i.checked }, `${names[i.dataset.section]} switched ${i.checked ? 'on' : 'off'}.`);
   }));
+  bindSongs();
   const rf = $('#rewardform');
   if (rf) rf.addEventListener('submit', async (e) => {
     e.preventDefault(); const btn = rf.querySelector('[type=submit]'); btn.disabled = true;

@@ -22,6 +22,7 @@ from twitch_chat import TwitchAuth, TwitchChat
 from twitch_cmds import TwitchCommands
 from sounds import Overlay
 from rewards import Rewards
+from songs import Songs
 from twitch_results import result_line, should_post
 import smalltalk
 from modes import MODES, label as mode_label, mode_key
@@ -101,6 +102,7 @@ class LumenBot(commands.Bot):
         self.overlay = Overlay(self.db)          # OBS overlays waiting for !playsound
         self.rewards = Rewards(self)      # channel-points redeem that plays sounds
         self.rewards.start()
+        self.songs = Songs(self)          # song requests, played through a second OBS source
         self.twitch = TwitchChat(self.twitch_auth, self.session, self.twitch_cmds.handle)
         self.twitch_timer_task = asyncio.create_task(self.twitch_cmds.timer_loop())
         self.twitch_lobby_task = asyncio.create_task(self.twitch_cmds.lobby_loop())
