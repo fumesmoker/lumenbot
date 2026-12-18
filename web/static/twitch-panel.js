@@ -395,12 +395,15 @@ function renderTwitch() {
     <div class="page-head"><div class="gi tw-head">${twIcon}</div><div>
       <h1>#${esc(d.channel)} ${status}${d.role === 'mod' ? ' <span class="pill">🛡️ Mod</span>' : ''}</h1>
       <p>Bot account ${esc(d.bot_login || 'LumenBot')}${d.account ? ' · League account ' + esc(d.account) : ''}${d.role === 'mod' ? ' · You’re editing as a moderator' : ' · <a href="/twitch">Channel settings</a>'}</p></div></div>
+    <div class="tw-top">
     ${d.role === 'owner' ? `<div class="card twmods"><div><b>🛡️ Let my Twitch mods manage LumenBot</b><p class="muted">Your mods sign in on this dashboard, verify with Twitch, and can edit commands, timers, built-ins and sound settings for your channel. They can’t disconnect the bot or change your League account. They can’t see your OBS overlay link.</p></div>
       <label class="switch"><input type="checkbox" id="modsmanage" ${d.mods_manage ? 'checked' : ''}><i></i></label></div>` : ''}
 
     <div class="card twsafe"><span class="shield">🛡️</span><div><b>Safe by default.</b> LumenBot won’t save or send slurs or hateful language, including disguised spellings.
       Everything the bot says is checked again before it’s posted, including viewer names and Riot IDs, which get masked with ***.</div></div>
+    </div>
 
+    <div class="tw-cols"><div class="tw-col">
     <div class="${sectCls('commands')}"><div class="head"><h3>💬 Custom commands <span class="badge">${d.commands.length}/${L.commands}</span></h3>${sectSwitch('commands')}</div>${sectNote('commands')}
       <p class="muted" style="margin:-8px 0 16px;font-size:14px">You and your mods can also type <code>!addcom !name reply</code>, <code>!editcom</code> and <code>!delcom</code> in chat. Commands made there show up here too.</p>
       <div class="twlist">${cmds}</div>${cmdForm()}</div>
@@ -409,13 +412,14 @@ function renderTwitch() {
       <p class="muted" style="margin:-8px 0 16px;font-size:14px">Posted on a schedule while LumenBot is in your chat. A timer waits until chat has been active, so the bot never talks to an empty room. You and your mods can also use <code>!addtimer 15 message</code>, <code>!timers</code> and <code>!deltimer 2</code> in chat.</p>
       <div class="twlist">${timers}</div>${timerForm()}</div>
 
-    ${soundCard()}
-    ${songsCard()}
-
     <div class="${sectCls('builtins')}"><div class="head"><h3>⚙️ Built-in commands</h3>${sectSwitch('builtins')}</div>${sectNote('builtins')}
       <p class="muted" style="margin:-8px 0 16px;font-size:14px">Switch off any LumenBot command you don’t want in your chat. Changes apply straight away.</p>
       <div class="builtins">${d.builtins.map((b) => `<label class="bi ${b.on ? 'on' : ''}"><input type="checkbox" data-builtin="${b.key}" ${b.on ? 'checked' : ''}>
-        <span class="bi-top"><code>!${esc(b.key)}</code><i class="bi-sw"></i></span><span class="bi-d">${esc(b.desc)}</span></label>`).join('')}</div></div>`;
+        <span class="bi-top"><code>!${esc(b.key)}</code><i class="bi-sw"></i></span><span class="bi-d">${esc(b.desc)}</span></label>`).join('')}</div></div>
+    </div><div class="tw-col">
+    ${soundCard()}
+    ${songsCard()}
+    </div></div>`;
   bindTwitch();
 }
 

@@ -649,3 +649,31 @@ body.hub .twmods{margin-bottom:18px}
 .sr-sp-h .btn { margin-left: auto; }
 .sr-sp .sr-checks { margin-top: 8px; }
 .rw-warn { margin: 6px 0 0; font-size: 13px; color: #e8b04b; }
+
+/* ---------- Twitch page: full width, two columns ---------- */
+.main:has(.tw-cols){max-width:none}
+.tw-top{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;margin-bottom:18px}
+.tw-top:has(.twmods){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.tw-top > .card{margin:0!important}
+.tw-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
+.tw-col{display:flex;flex-direction:column;gap:18px;min-width:0}
+.tw-col > .card{margin:0!important}
+@media (max-width:1280px){.tw-cols,.tw-top:has(.twmods){grid-template-columns:minmax(0,1fr)}}
+@media (min-width:1700px){.main:has(.tw-cols){padding-left:56px;padding-right:56px}}
+/* polish (styled with Gemini's suggestions, scoped to the Twitch page) */
+body.hub .tw-top > .card,body.hub .tw-col > .card{padding:22px;box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+body.hub .tw-top .twmods,body.hub .tw-top .twsafe{height:100%;display:flex;align-items:center}
+body.hub .tw-col .card .head{padding-bottom:14px;margin-bottom:16px;border-bottom:1px solid #262626}
+body.hub .tw-col .card .head h3{font-size:15.5px;font-weight:650;letter-spacing:-.015em;background:linear-gradient(180deg,#f2f2f2,#8b8b8b);-webkit-background-clip:text;background-clip:text;color:transparent}
+body.hub .tw-col .card .head h3 .badge{-webkit-text-fill-color:initial;font-size:11px;font-weight:600;padding:2px 9px;margin-left:2px;color:#f2f2f2;background:rgba(255,255,255,.06);border:1px solid #353535}
+body.hub .tw-col .twlist{gap:8px}
+body.hub .tw-col .twrow{padding:12px 14px;gap:14px;border-radius:12px;background:rgba(255,255,255,.02);border:1px solid #262626;transition:background .16s ease,border-color .16s ease}
+body.hub .tw-col .twrow:hover{background:rgba(255,255,255,.045);border-color:#353535}
+body.hub .tw-col .twrow-main p{margin:6px 0 4px;font-size:13.5px;line-height:1.5;color:#f2f2f2}
+body.hub .tw-col code.twname{font:600 12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#f2f2f2;background:#090909;border:1px solid #353535;border-radius:7px;padding:2px 8px}
+body.hub .tw-col .twmeta{font-size:11.5px;color:#8b8b8b}
+body.hub .tw-col .iconbtn{width:30px;height:30px;border-radius:9px;border:1px solid #262626;background:rgba(255,255,255,.03);color:#8b8b8b;transition:color .15s,border-color .15s,background .15s}
+body.hub .tw-col .iconbtn:hover{color:#f2f2f2;border-color:#353535;background:rgba(255,255,255,.07)}
+body.hub .tw-col .in{font-size:13.5px;border-radius:10px}
+body.hub .tw-col textarea.in{min-height:70px;resize:vertical}
+body.hub .tw-col label.l{font-size:12px;color:#8b8b8b}
