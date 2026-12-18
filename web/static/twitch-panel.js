@@ -51,7 +51,7 @@ async function openTwitch(channel = null) {
   if (typeof channel !== 'string') channel = null;
   if (tw.channel !== channel) { tw.editCmd = null; tw.editTimer = null; }
   tw.channel = channel;
-  renderServers();
+  if (state.me) renderServers();                 // the server list may not have loaded yet; boot() draws it then
   markTw();
   history.replaceState(null, '', '/dashboard?twitch' + (channel ? '=' + encodeURIComponent(channel) : ''));
   try { [tw.data, tw.songs] = await Promise.all([api('/api/twitch/custom' + twQ()), api('/api/twitch/songs' + twQ()).catch(() => null)]); renderTwitch(); songPoll(); }
@@ -406,7 +406,7 @@ function renderTwitch() {
       Everything the bot says is checked again before it’s posted, including viewer names and Riot IDs, which get masked with ***.</div></div>
     </div>
 
-    <div class="tw-cols"><div class="tw-col">
+    <div class="tw-cols" data-balance><div class="tw-col">
     <div class="${sectCls('commands')}" id="tw-commands"><div class="head"><h3>💬 Custom commands <span class="badge">${d.commands.length}/${L.commands}</span></h3>${sectSwitch('commands')}</div>${sectNote('commands')}
       <p class="muted" style="margin:-8px 0 16px;font-size:14px">You and your mods can also type <code>!addcom !name reply</code>, <code>!editcom</code> and <code>!delcom</code> in chat. Commands made there show up here too.</p>
       <div class="twlist">${cmds}</div>${cmdForm()}</div>
@@ -433,6 +433,7 @@ async function twDo(body, okText) {
 }
 
 function bindTwitch() {
+  balanceCols();
   document.querySelectorAll('[data-jump]').forEach((b) => {
     const el = document.getElementById(b.dataset.jump);
     if (!el) { b.remove(); return; }
@@ -593,3 +594,29 @@ function bindTwitch() {
 }
 
 twitchSidebar();
+
+// Split the sections between the two columns (keeping their order) so both end at about the same height.
+function balanceCols() {
+  const box = document.querySelector('.tw-cols[data-balance]');
+  if (!box) return;
+  const [left, right] = box.querySelectorAll(':scope > .tw-col');
+  const cards = [...left.children, ...right.children];
+  cards.forEach((c, i) => { if (!c.dataset.ord) c.dataset.ord = i; });
+  cards.sort((a, b) => a.dataset.ord - b.dataset.ord);
+  const twoCols = getComputedStyle(box).gridTemplateColumns.split(' ').length > 1;
+  if (!twoCols) { cards.forEach((c) => left.appendChild(c)); return; }
+  const gap = parseFloat(getComputedStyle(left).rowGap) || 18;
+  const h = cards.map((c) => c.getBoundingClientRect().height);
+  // try every way to share the sections out (there are only a few) and keep the most even one
+  let best = 1, bestDiff = Infinity;
+  for (let m = 1; m < (1 << cards.length) - 1; m++) {
+    if (!(m & 1)) continue;                                       // the first section always starts on the left
+    let l = 0, r = 0, nl = 0, nr = 0;
+    h.forEach((x, i) => { if (m & (1 << i)) { l += x; nl++; } else { r += x; nr++; } });
+    const diff = Math.abs((l + gap * (nl - 1)) - (r + gap * Math.max(0, nr - 1)));
+    if (diff < bestDiff - 1) { bestDiff = diff; best = m; }
+  }
+  cards.forEach((c, i) => ((best & (1 << i)) ? left : right).appendChild(c));
+}
+let balanceTimer;
+window.addEventListener('resize', () => { clearTimeout(balanceTimer); balanceTimer = setTimeout(balanceCols, 150); });
