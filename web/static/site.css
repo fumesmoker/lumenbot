@@ -643,3 +643,9 @@ body.hub .twmods{margin-bottom:18px}
 .sr-h{padding:4px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sr-h a{color:var(--text)}
 .sr-checks{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:6px}
+
+.sr-sp { margin: 4px 0 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(30, 215, 96, .28); background: rgba(30, 215, 96, .06); }
+.sr-sp-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.sr-sp-h .btn { margin-left: auto; }
+.sr-sp .sr-checks { margin-top: 8px; }
+.rw-warn { margin: 6px 0 0; font-size: 13px; color: #e8b04b; }

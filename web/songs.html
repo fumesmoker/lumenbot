@@ -78,6 +78,13 @@
     if (!cur || startedFor === cur.id) return;
     startedFor = cur.id; clearTimeout(scTimer); note('');
     report({ id: cur.id, kind: 'started', seconds, preview: !!preview });
+    const ev = cur;                                  // a song that "plays" but never moves is silent: skip it
+    setTimeout(() => {
+      if (cur !== ev || paused) return;
+      const check = (at) => { if (cur === ev && !paused && at < 1) report({ id: ev.id, kind: 'error', code: 'stall' }); };
+      if (ev.source === 'youtube' && ytReady) check(yt.getCurrentTime());
+      if (ev.source === 'soundcloud' && sc) sc.getPosition((p) => check(p / 1000));
+    }, 12000);
   }
 
   function play(ev) {
@@ -87,6 +94,10 @@
     $('title').textContent = ev.title; $('sub').textContent = (ev.author ? ev.author + ' · ' : '') + 'requested by ' + ev.by;
     $('paused').style.display = 'none'; setBar(0, 1);
     show(ev.source);
+    if (ev.source === 'spotify') {              // plays in the streamer's Spotify app: this page only shows the card
+      $('card').querySelector('.ic').textContent = '🟢'; startedFor = ev.id; return;
+    }
+    $('card').querySelector('.ic').textContent = '🎶';
     if (ev.source === 'youtube') {
       if (!ytReady) { pending = ev; return; }
       yt.setVolume(volume); yt.loadVideoById(ev.ref);
@@ -151,12 +162,19 @@
   function connect() {
     const es = new EventSource(`${base}/events`);
     const on = (name, fn) => es.addEventListener(name, (e) => { try { fn(JSON.parse(e.data || '{}')); } catch (_) {} });
-    on('hello', () => note(''));
+    on('hello', () => {
+      note('');
+      const a = document.createElement('audio');
+      report({ kind: 'diag', ua: navigator.userAgent.slice(0, 160), aac: a.canPlayType('audio/mp4; codecs="mp4a.40.2"'),
+               opus: a.canPlayType('audio/ogg; codecs="opus"'), mp3: a.canPlayType('audio/mpeg'),
+               mse_aac: !!(window.MediaSource && MediaSource.isTypeSupported('audio/mp4; codecs="mp4a.40.2"')) });
+    });
     on('play', play);
     on('stop', (d) => { if (cur && (!d.id || d.id === cur.id)) { stopAll(); cur = null; show(null); } });
     on('idle', () => { stopAll(); cur = null; show(null); });
-    on('pause', () => { paused = true; $('paused').style.display = 'block'; try { if (cur.source === 'youtube') yt.pauseVideo(); else sc.pause(); } catch (_) {} });
-    on('resume', () => { paused = false; $('paused').style.display = 'none'; try { if (cur.source === 'youtube') yt.playVideo(); else sc.play(); } catch (_) {} });
+    on('pause', () => { paused = true; $('paused').style.display = 'block'; try { if (cur.source === 'youtube') yt.pauseVideo(); else if (cur.source === 'soundcloud') sc.pause(); } catch (_) {} });
+    on('resume', () => { paused = false; $('paused').style.display = 'none'; try { if (cur.source === 'youtube') yt.playVideo(); else if (cur.source === 'soundcloud') sc.play(); } catch (_) {} });
+    on('pos', (d) => { if (cur && cur.id === d.id) setBar(d.at, d.length); });
     on('volume', (d) => { volume = d.volume; try { if (yt && ytReady) yt.setVolume(volume); if (sc) sc.setVolume(volume); } catch (_) {} });
     on('video', (d) => { setVideo(d.video); setClear(d.card_clear); });
     on('queue', (d) => { $('next').textContent = d.next && d.next.length ? 'Up next: ' + d.next.join(' · ') : ''; });

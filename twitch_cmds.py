@@ -42,7 +42,7 @@ BUILTINS = [
     ("addcom", "Mods can add, edit and delete custom commands in chat (!addcom, !editcom, !delcom)"),
     ("addtimer", "Mods can add, list and delete timed messages in chat (!addtimer, !timers, !deltimer)"),
     ("playsound", "Play a jumpscare sound on stream through your OBS overlay"),
-    ("sr", "Song requests: !sr <YouTube or SoundCloud link>, !song, !queue, !wrongsong, !voteskip (mods: !skip)"),
+    ("sr", "Song requests: !sr <YouTube, SoundCloud or Spotify link, or a song name with Spotify>, !song, !queue, !wrongsong, !voteskip (mods: !skip)"),
 ]
 SOUND_WHO = {"everyone": "Everyone", "subs": "Subs, VIPs and mods", "mods": "Mods only"}
 TW_LIMITS = {"commands": 25, "timers": 10, "message": 400, "every_min": 5, "every_max": 240}

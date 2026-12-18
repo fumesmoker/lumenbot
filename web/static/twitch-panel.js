@@ -32,6 +32,7 @@ async function twitchSidebar() {
   const q = new URLSearchParams(location.search);
   if (q.has('modverified')) toast(+q.get('modverified') ? `Verified! You can manage ${q.get('modverified')} channel${q.get('modverified') === '1' ? '' : 's'} you mod.` : 'Verified, but none of the channels you mod use LumenBot (or the streamer switched mod access off).', !!+q.get('modverified'));
   if (RW_MSG[q.get('reward')]) toast(...RW_MSG[q.get('reward')]);
+  if (SP_MSG[q.get('spotify')]) toast(...SP_MSG[q.get('spotify')]);
   if (q.has('twitch')) {
     const want = (q.get('twitch') || '').toLowerCase();
     if (want && modded.some((m) => m.login === want)) openTwitch(want);
@@ -137,7 +138,26 @@ function rewardBox() {
 
 // ---------------- song requests ----------------
 const mmss = (s) => { s = Math.max(0, Math.round(s || 0)); return s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-const srcIcon = (x) => x === 'youtube' ? '▶️' : '☁️';
+const srcIcon = (x) => x === 'youtube' ? '▶️' : x === 'spotify' ? '🟢' : '☁️';
+const SP_MSG = { connected: ['Spotify connected. Spotify requests play in your Spotify app.', true],
+  denied: ['Spotify wasn’t connected.', false], failed: ['Couldn’t connect Spotify. Try again.', false],
+  notallowed: ['That Spotify account isn’t allowed yet. The LumenBot owner has to add it in Spotify’s developer dashboard first.', false],
+  off: ['Spotify isn’t set up on this LumenBot yet.', false] };
+
+function spotifyBox(d, ck) {
+  const sp = d.spotify || {}, st = d.settings, owner = !!d.url;
+  if (!sp.configured) return `<div class="sr-sp"><b>🟢 Spotify</b><p class="muted rw-p">Spotify isn’t set up on this LumenBot yet.</p></div>`;
+  const status = sp.connected
+    ? `<span class="obs-state on">● Connected${sp.name ? ' as ' + esc(sp.name) : ''}</span>${owner && sp.premium === false ? '<p class="rw-warn">Spotify Premium is needed to play requests. This account isn’t Premium.</p>' : ''}`
+    : `<span class="obs-state">${sp.lost ? '○ Signed out. Connect again' : '○ Not connected'}</span>`;
+  const btn = !owner ? '' : sp.connected
+    ? '<button class="btn btn-ghost btn-sm" type="button" id="spout">Disconnect</button>'
+    : '<a class="btn btn-gold btn-sm" href="/spotify/connect">Connect Spotify</a>';
+  return `<div class="sr-sp"><div class="sr-sp-h"><b>🟢 Spotify</b> ${status} ${btn}</div>
+    <p class="muted rw-p">Sign in with your Spotify (Premium) and viewers can request Spotify songs, by link or by name: <code>!sr artist - song</code>.
+      They play in <b>your Spotify app</b>, in queue order with the other requests, so keep Spotify open and capture it in OBS as usual. The song player source shows the card.</p>
+    <div class="sr-checks">${ck('spotify', st.spotify, 'Spotify requests')}${ck('explicit', st.explicit, 'Allow explicit songs')}</div></div>`;
+}
 
 function songPoll() {
   clearInterval(tw.songTimer);
@@ -193,7 +213,7 @@ function songsCard() {
       </ol></div>` : '';
   const ck = (name, on, label) => `<label class="rw-check"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}> ${label}</label>`;
   return `<div class="${sectCls('songs')}"><div class="head"><h3>🎶 Song requests <span class="badge">${d.queue.length} queued</span></h3><div class="head-r">${songPill()}${sectSwitch('songs')}</div></div>${sectNote('songs')}
-    <p class="muted" style="margin:-8px 0 16px;font-size:14px">Viewers type <code>!sr</code> with a YouTube or SoundCloud link. Also <code>!song</code>, <code>!queue</code>, <code>!wrongsong</code> and <code>!voteskip</code>, and mods can <code>!skip</code>. Songs over the length limit, live streams and 30-second previews are skipped as they start.
+    <p class="muted" style="margin:-8px 0 16px;font-size:14px">Viewers type <code>!sr</code> with a YouTube, SoundCloud or Spotify link (or a song name once Spotify is connected). Also <code>!song</code>, <code>!queue</code>, <code>!wrongsong</code> and <code>!voteskip</code>, and mods can <code>!skip</code>. Songs over the length limit, live streams and 30-second previews are skipped as they start.
       Playing copyrighted music on Twitch can get VODs muted or draw DMCA strikes.</p>
     ${setup}
     <div id="songlive">${songLive()}</div>
@@ -209,6 +229,7 @@ function songsCard() {
         <div class="twf-cd"><label class="l">Cooldown per viewer</label><select class="in" name="cooldown">${opts(L.cooldown, st.cooldown, (v) => v ? (v < 60 ? v + ' s' : v / 60 + ' min') : 'None')}</select></div>
         <div class="twf-cd"><label class="l">Votes for !voteskip</label><select class="in" name="voteskip">${opts(L.voteskip, st.voteskip, (v) => v ? v + ' votes' : 'Off')}</select></div>
       </div>
+      ${spotifyBox(d, ck)}
       <div class="sr-checks">${ck('youtube', st.youtube, 'YouTube links')}${ck('soundcloud', st.soundcloud, 'SoundCloud links')}
         ${ck('approval', st.approval, 'Mods approve requests first')}${ck('announce', st.announce, '“Now playing” in chat')}</div>
       <div class="alts-h" style="margin-top:12px">Look on stream</div>
@@ -250,8 +271,10 @@ function bindSongs() {
     twDo({ action: 'song_save', who: x.who.value, max_seconds: +x.max_seconds.value, per_user: +x.per_user.value,
       queue_max: +x.queue_max.value, cooldown: +x.cooldown.value, voteskip: +x.voteskip.value, youtube: x.youtube.checked,
       soundcloud: x.soundcloud.checked, approval: x.approval.checked, announce: x.announce.checked, video: x.video.value === '1',
-      card_clear: +x.card_clear.value, blocked: x.blocked.value }, 'Song settings saved.');
+      card_clear: +x.card_clear.value, blocked: x.blocked.value, spotify: !!(x.spotify && x.spotify.checked),
+      explicit: x.explicit ? x.explicit.checked : true }, 'Song settings saved.');
   });
+  $('#spout')?.addEventListener('click', () => { if (confirm('Disconnect Spotify? Spotify requests stop until you connect again.')) twDo({ action: 'song_spotify_disconnect' }, 'Spotify disconnected.'); });
   $('#songshow')?.addEventListener('click', (e) => {
     const i = $('#songurl'); const hide = i.type === 'text'; i.type = hide ? 'password' : 'text'; e.currentTarget.textContent = hide ? 'Show' : 'Hide';
   });

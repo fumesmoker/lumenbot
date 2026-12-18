@@ -16,12 +16,13 @@ from urllib.parse import parse_qs, quote, urlparse
 import aiohttp
 
 import chatfilter
+import spotify as sp
 
 log = logging.getLogger("lumenbot.songs")
 
 SONG_WHO = {"everyone": "Everyone", "subs": "Subs, VIPs and mods", "mods": "Mods only"}
 DEFAULTS = {"enabled": 1, "who": "everyone", "max_seconds": 360, "per_user": 2, "queue_max": 25, "cooldown": 30,
-            "voteskip": 3, "approval": 0, "announce": 1, "youtube": 1, "soundcloud": 1, "volume": 40, "paused": 0, "video": 1, "card_clear": 0,
+            "voteskip": 3, "approval": 0, "announce": 1, "youtube": 1, "soundcloud": 1, "volume": 40, "paused": 0, "video": 1, "card_clear": 0, "spotify": 1, "explicit": 1,
             "blocked": "[]"}
 LIMITS = {"max_seconds": [0, 120, 180, 240, 300, 360, 480, 600, 900], "per_user": [1, 2, 3, 5, 10],
           "queue_max": [10, 20, 25, 30, 50], "cooldown": [0, 15, 30, 60, 120, 300], "voteskip": [0, 2, 3, 5, 10]}
@@ -117,6 +118,21 @@ class Songs:
         self.votes: dict[int, set[str]] = {}            # uid -> viewers who voted to skip the current song
         self.lock: dict[int, asyncio.Lock] = {}
         self.pos: dict[int, tuple[int, float, float, float]] = {}  # uid -> (song id, seconds in, length, when reported)
+        self.watching: dict[int, asyncio.Task] = {}      # uid -> task following a Spotify song
+        self.spotify_on: set[int] = set()                # channels where LumenBot started Spotify playback
+        self.spotify_poll = 4
+
+    @property
+    def spotify(self):
+        return getattr(self.bot, "spotify", None)
+
+    def spotify_ready(self, uid) -> bool:
+        return bool(self.spotify and self.spotify.connected(uid))
+
+    def start(self):
+        """After a restart: keep following Spotify songs that were playing."""
+        for row in self.db.conn.execute("SELECT * FROM song_queue WHERE status='playing' AND source='spotify'").fetchall():
+            self._watch(row["discord_id"], row)
 
     # ---------------- settings ----------------
     def settings(self, uid) -> dict:
@@ -176,10 +192,15 @@ class Songs:
             return None
         if st["who"] == "subs" and not (mod or sub):
             return f"@{user} Song requests are for subs, VIPs and mods here."
-        found = parse_link(arg)
+        found = parse_link(arg) or sp.parse(arg)
+        spot = bool(st["spotify"] and self.spotify_ready(uid))
+        if not found and spot and arg.strip() and not _URL.search(arg):
+            found = ("spotify-search", arg.strip())
         if not found:
-            sources = " or ".join(n for n, on in (("YouTube", st["youtube"]), ("SoundCloud", st["soundcloud"])) if on)
-            return f"@{user} Paste a {sources} link: !sr https://…"
+            sources = [n for n, on in (("YouTube", st["youtube"]), ("SoundCloud", st["soundcloud"]), ("Spotify", spot)) if on]
+            return f"@{user} Paste a {', '.join(sources[:-1]) + ' or ' + sources[-1] if len(sources) > 1 else sources[0]} link: !sr https://…"
+        if found[0].startswith("spotify") and not spot:
+            return f"@{user} Spotify requests aren't switched on here."
         if (found[0] == "youtube" and not st["youtube"]) or (found[0].startswith("soundcloud") and not st["soundcloud"]):
             return f"@{user} {'YouTube' if found[0] == 'youtube' else 'SoundCloud'} links are switched off here."
         if not mod:
@@ -192,9 +213,21 @@ class Songs:
         if not mod and sum(1 for q in queue if q["user_id"] == user_id) >= st["per_user"]:
             return f"@{user} You already have {st['per_user']} song{'s' if st['per_user'] > 1 else ''} in the queue."
         try:
-            info = await self.lookup(*found)
-        except SongError as ex:
+            if found[0] == "spotify-search":
+                info = await self.spotify.search(uid, found[1])
+            elif found[0].startswith("spotify"):
+                info = await self.spotify.track(uid, *found)
+            else:
+                info = await self.lookup(*found)
+        except (SongError, sp.SpotifyError) as ex:
             return f"@{user} {ex}"
+        if info["source"] == "spotify":
+            if not info["playable"]:
+                return f"@{user} That song isn't available on Spotify in the streamer's country."
+            if info["explicit"] and not st["explicit"]:
+                return f"@{user} Explicit songs are switched off here."
+            if st["max_seconds"] and info["seconds"] > st["max_seconds"] + 1:
+                return f"@{user} That song is {mmss(info['seconds'])}, longer than the {mmss(st['max_seconds'])} limit."
         text = f"{info['title']} {info['author']}".lower()
         if chatfilter.mask(text) != text or any(w and w in text for w in st["blocked_list"]):
             return f"@{user} That song isn't allowed here."
@@ -265,20 +298,86 @@ class Songs:
         """Start the next song if nothing is playing, the player is open and the queue isn't paused."""
         async with self._lock(uid):
             st = self.settings(uid)
-            if not st["enabled"] or st["paused"] or not self.hub.connected(uid) or self.db.song_current(uid):
+            if not st["enabled"] or st["paused"] or self.db.song_current(uid):
                 self.push_queue(uid)
                 return
             nxt = next(iter(self.db.song_queue(uid, only_ready=True)), None)
+            if not nxt or nxt["source"] != "spotify":
+                await self._spotify_stop(uid)                 # don't let Spotify autoplay over the next song
             if not nxt:
                 self.hub.send(uid, "idle")
                 return
+            if not self.hub.connected(uid):
+                self.push_queue(uid)
+                return                                        # waits for the OBS song source (it means the streamer is on)
+            if nxt["source"] == "spotify":
+                if not self.spotify_ready(uid):
+                    self.push_queue(uid)
+                    return                                    # waits until Spotify is connected again
+                try:
+                    await self.spotify.play(uid, nxt["ref"])
+                except sp.SpotifyError as ex:
+                    self.db.song_settings_save(uid, paused=1)
+                    self.push_queue(uid)
+                    await self.say(uid, f"⏸ Song requests paused: {ex} Then press Resume on the dashboard.")
+                    return
+                self.spotify_on.add(uid)
             self.db.song_set_status(nxt["id"], "playing")
             self.votes.pop(nxt["id"], None)
-            self.hub.send(uid, "play", dict(self._event(nxt), volume=st["volume"], video=st["video"], card_clear=st["card_clear"]))
+            self.hub.send(uid, "play", dict(self._event(nxt), seconds=nxt["seconds"], volume=st["volume"], video=st["video"],
+                                            card_clear=st["card_clear"]))
+            if nxt["source"] == "spotify":
+                self._watch(uid, nxt)
             self.push_queue(uid)
         if announce and st["announce"]:
             name = nxt["title"] + (f" by {nxt['author']}" if nxt["author"] else "")
             await self.say(uid, f"🎶 Now playing: {name} (requested by {nxt['user_name']})")
+
+    async def _spotify_stop(self, uid):
+        if uid in self.spotify_on:
+            self.spotify_on.discard(uid)
+            if self.spotify_ready(uid):
+                await self.spotify.pause(uid)
+
+    def _watch(self, uid, row):
+        old = self.watching.get(uid)
+        if old and not old.done():
+            old.cancel()
+        self.spotify_on.add(uid)
+        self.watching[uid] = asyncio.create_task(self._follow(uid, row["id"], row["ref"]))
+
+    async def _follow(self, uid, song_id, uri):
+        """Check Spotify every few seconds until the requested song has finished (or something else is playing)."""
+        seen, last_at, misses = False, 0.0, 0
+        while True:
+            await asyncio.sleep(self.spotify_poll)
+            cur = self.db.song_current(uid)
+            if not cur or cur["id"] != song_id:
+                return                                        # skipped or removed meanwhile
+            if self.settings(uid)["paused"]:
+                continue
+            try:
+                now = await self.spotify.now(uid)
+            except sp.SpotifyError:
+                now = None
+            if not now:
+                misses += 1
+                if misses >= 8 and seen:                      # Spotify was closed for half a minute
+                    break
+                continue
+            misses = 0
+            if now["uri"] == uri:
+                seen = True
+                self.pos[uid] = (song_id, now["at"], now["length"], time.time())
+                self.hub.send(uid, "pos", {"id": song_id, "at": now["at"], "length": now["length"], "playing": now["playing"]})
+                if not now["playing"] and now["at"] < 1 and last_at > now["length"] - 12:
+                    break                                     # played to the end and stopped
+                last_at = now["at"]
+            elif seen or misses > 3:
+                break                                         # Spotify moved on to something else
+        if (cur := self.db.song_current(uid)) and cur["id"] == song_id:
+            self.db.song_set_status(song_id, "played")
+            await self.advance(uid)
 
     async def skip(self, uid, why="skip"):
         cur = self.db.song_current(uid)
@@ -290,6 +389,9 @@ class Songs:
     async def set_paused(self, uid, paused: bool):
         self.db.song_settings_save(uid, paused=int(paused))
         self.hub.send(uid, "pause" if paused else "resume")
+        cur = self.db.song_current(uid)
+        if cur and cur["source"] == "spotify" and self.spotify_ready(uid):
+            await (self.spotify.pause(uid) if paused else self.spotify.resume(uid))
         if not paused:
             await self.advance(uid)
 
@@ -304,7 +406,7 @@ class Songs:
         cur = self.db.song_current(uid)
         st = self.settings(uid)
         if cur:
-            self.hub.send(uid, "play", dict(self._event(cur), volume=st["volume"], video=st["video"], card_clear=st["card_clear"]))
+            self.hub.send(uid, "play", dict(self._event(cur), seconds=cur["seconds"], volume=st["volume"], video=st["video"], card_clear=st["card_clear"]))
             if st["paused"]:
                 self.hub.send(uid, "pause")
             self.push_queue(uid)
@@ -314,7 +416,7 @@ class Songs:
     async def report(self, uid, body: dict):
         """What the player page saw: started (with the length), ended, or error."""
         cur = self.db.song_current(uid)
-        if not cur or body.get("id") != cur["id"]:
+        if not cur or body.get("id") != cur["id"] or cur["source"] == "spotify":
             return
         kind, st = body.get("kind"), self.settings(uid)
         if kind == "started":
@@ -340,7 +442,8 @@ class Songs:
             self.db.song_set_status(cur["id"], "rejected")
             code = str(body.get("code", ""))
             why = {"101": "it can't be played outside YouTube", "150": "it can't be played outside YouTube (embedding is off or it's age-restricted)",
-                   "100": "it isn't available any more", "2": "the link is broken", "5": "the player couldn't play it"}.get(code, "it couldn't be played")
+                   "100": "it isn't available any more", "2": "the link is broken", "5": "the player couldn't play it",
+                   "stall": "it wouldn't play in OBS (no sound came through)", "sc": "SoundCloud wouldn't play it"}.get(code, "it couldn't be played")
             await self.say(uid, f"@{cur['user_name']} Skipped {cur['title'][:60]}: {why}.")
             await self.advance(uid)
         elif kind == "position":

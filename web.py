@@ -29,6 +29,7 @@ COOKIE = "lb_session"
 STATE_COOKIE = "lb_state"
 NEXT_COOKIE = "lb_next"
 TWITCH_STATE_COOKIE = "lb_tw_state"
+SPOTIFY_STATE_COOKIE = "lb_sp_state"
 TWITCH_AUTHORIZE = "https://id.twitch.tv/oauth2/authorize"
 from twitch_cmds import TW_LIMITS, check_custom, check_timer   # one set of rules for the dashboard and for !addcom in chat
 DISCORD_API = "https://discord.com/api/v10"
@@ -237,6 +238,41 @@ class Web:
             raise web.HTTPFound("/twitch")
         from rewards import SCOPE
         return self._twitch_authorize("rewards", SCOPE)
+
+    async def spotify_login(self, request):
+        """The streamer signs in to Spotify, so Spotify song requests play in their own Spotify app."""
+        s = self.session(request)
+        if not s:
+            raise web.HTTPFound("/login?next=/dashboard")
+        if not self.db.twitch_get(s["discord_id"]):
+            raise web.HTTPFound("/twitch")
+        if not self.bot.spotify.configured:
+            raise web.HTTPFound("/dashboard?twitch&spotify=off")
+        state = secrets.token_urlsafe(24)
+        resp = web.HTTPFound(self.bot.spotify.authorize_url(state))
+        resp.set_cookie(SPOTIFY_STATE_COOKIE, state, max_age=600, httponly=True, secure=True, samesite="Lax")
+        return resp
+
+    async def spotify_callback(self, request):
+        from spotify import SpotifyError
+        s = self.session(request)
+        code, state = request.query.get("code"), request.query.get("state", "")
+        if not s or not code or not state or state != request.cookies.get(SPOTIFY_STATE_COOKIE) \
+                or not self.db.twitch_get(s["discord_id"]):
+            raise web.HTTPFound("/dashboard?twitch&spotify=denied")
+        try:
+            await self.bot.spotify.connect(s["discord_id"], code)
+            result = "connected"
+        except SpotifyError as ex:
+            log.info("Spotify connect failed for %s: %s", s["discord_id"], ex)
+            result = "notallowed" if "isn't allowed" in str(ex) else "failed"
+        except (aiohttp.ClientError, asyncio.TimeoutError, KeyError, ValueError):
+            result = "failed"
+        resp = web.HTTPFound(f"/dashboard?twitch&spotify={result}")
+        resp.del_cookie(SPOTIFY_STATE_COOKIE)
+        if result == "connected":
+            asyncio.create_task(self.bot.songs.advance(s["discord_id"]))
+        return resp
 
     async def twitch_bot_login(self, request):
         """The bot owner logs LumenBot's Twitch account in once, so it can read and send chat."""
@@ -556,9 +592,11 @@ class Web:
         at, length = songs.position(uid, cur)
         data = {
             "settings": {k: st[k] for k in ("enabled", "who", "max_seconds", "per_user", "queue_max", "cooldown", "voteskip",
-                                             "approval", "announce", "youtube", "soundcloud", "volume", "paused", "video", "card_clear")},
+                                             "approval", "announce", "youtube", "soundcloud", "volume", "paused", "video", "card_clear",
+                                             "spotify", "explicit")},
             "blocked": st["blocked_list"], "who_options": SONG_WHO, "limits": LIMITS,
             "connected": songs.hub.connected(uid),
+            "spotify": self._spotify_view(uid, role),
             "now": dict(self._song_row(cur), at=at, length=length) if cur else None,
             "queue": [self._song_row(r, i) for i, r in enumerate(self.db.song_queue(uid), 1)],
             "history": [self._song_row(r) for r in self.db.song_history(uid)],
@@ -566,6 +604,14 @@ class Web:
         if role == "owner":
             data["url"] = f"/overlay/{self.db.sound_token(uid)}/songs"
         return web.json_response(data)
+
+    def _spotify_view(self, uid, role):
+        sp = self.bot.spotify
+        row = self.db.spotify_get(uid)
+        view = {"configured": sp.configured, "connected": sp.connected(uid), "lost": bool(row and not row["access_token"])}
+        if row and role == "owner":
+            view.update(name=row["name"], premium=row["product"] == "premium")
+        return view
 
     async def _song_action(self, uid, role, action, body, err, as_int):
         from songs import LIMITS, SONG_WHO
@@ -577,17 +623,25 @@ class Web:
             if isinstance(words, str):
                 words = re.split(r"[,\n]", words)
             words = sorted({" ".join(str(w).lower().split())[:40] for w in words if str(w).strip()})[:50]
-            if not body.get("youtube") and not body.get("soundcloud"):
-                return err("Allow at least one of YouTube or SoundCloud.")
+            if not body.get("youtube") and not body.get("soundcloud") and not body.get("spotify"):
+                return err("Allow at least one of YouTube, SoundCloud or Spotify.")
             self.db.song_settings_save(
                 uid, who=body.get("who") if body.get("who") in SONG_WHO else "everyone",
                 max_seconds=pick("max_seconds", 360), per_user=pick("per_user", 2), queue_max=pick("queue_max", 25),
                 cooldown=pick("cooldown", 30), voteskip=pick("voteskip", 3), approval=int(bool(body.get("approval"))),
                 announce=int(bool(body.get("announce"))), youtube=int(bool(body.get("youtube"))),
                 soundcloud=int(bool(body.get("soundcloud"))), video=int(bool(body.get("video", True))), blocked=json.dumps(words),
-                card_clear=as_int(body.get("card_clear"), 0, 100, 0))
+                card_clear=as_int(body.get("card_clear"), 0, 100, 0), spotify=int(bool(body.get("spotify"))),
+                explicit=int(bool(body.get("explicit", True))))
             songs.hub.send(uid, "video", {"video": int(bool(body.get("video", True))), "card_clear": as_int(body.get("card_clear"), 0, 100, 0)})
             await songs.advance(uid)
+        elif action == "song_spotify_disconnect":
+            if role != "owner":
+                return err("Only the streamer can disconnect Spotify.")
+            cur = self.db.song_current(uid)
+            if cur and cur["source"] == "spotify":
+                await songs.skip(uid)
+            self.db.spotify_remove(uid)
         elif action == "song_video":
             self.db.song_settings_save(uid, video=int(bool(body.get("on"))))
             songs.hub.send(uid, "video", {"video": int(bool(body.get("on")))})
@@ -669,6 +723,10 @@ class Web:
             body = json.loads((await request.content.read(2048)) or b"{}")
         except ValueError:
             raise web.HTTPBadRequest()
+        if isinstance(body, dict) and body.get("kind") == "diag":
+            log.info("Song player opened for %s: aac=%r opus=%r mp3=%r mse_aac=%r ua=%s", row["twitch_login"],
+                     *(str(body.get(k, ""))[:20] for k in ("aac", "opus", "mp3", "mse_aac")), str(body.get("ua", ""))[:160])
+            return self._private(web.Response(status=204))
         if not isinstance(body, dict) or body.get("kind") not in ("started", "ended", "error", "position") or type(body.get("id")) is not int:
             raise web.HTTPBadRequest()
         await self.bot.songs.report(row["discord_id"], body)
@@ -1182,7 +1240,8 @@ class Web:
             web.get("/api/stats", self.api_stats),
             web.get("/twitch", self.twitch_page), web.get("/twitch/connect", self.twitch_connect),
             web.get("/twitch/bot-login", self.twitch_bot_login), web.get("/twitch/mod", self.twitch_mod_login), web.get("/twitch/callback", self.twitch_callback),
-            web.get("/twitch/rewards", self.twitch_rewards_login), web.post("/twitch/eventsub", self.twitch_eventsub),
+            web.get("/twitch/rewards", self.twitch_rewards_login),
+            web.get("/spotify/connect", self.spotify_login), web.get("/spotify/callback", self.spotify_callback), web.post("/twitch/eventsub", self.twitch_eventsub),
             web.get("/api/twitch", self.api_twitch), web.post("/api/twitch", self.api_twitch_update),
             web.get("/api/twitch/custom", self.api_twitch_custom),
             web.get("/api/twitch/sound-file", self.api_twitch_sound_file), web.post("/api/twitch/custom", self.api_twitch_custom_update),

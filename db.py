@@ -177,7 +177,20 @@ CREATE TABLE IF NOT EXISTS song_settings (    -- song requests, per channel
     paused      INTEGER NOT NULL DEFAULT 0,
     video       INTEGER NOT NULL DEFAULT 1,            -- 1 = full-size video, 0 = small player (200x200, YouTube's minimum)
     card_clear  INTEGER NOT NULL DEFAULT 0,            -- now-playing card transparency, 0-100 (100 = invisible)
+    spotify     INTEGER NOT NULL DEFAULT 1,            -- Spotify links (and search), when the streamer connected Spotify
+    explicit    INTEGER NOT NULL DEFAULT 1,            -- allow Spotify songs marked explicit
     blocked     TEXT    NOT NULL DEFAULT '[]'          -- words; a request whose title or artist has one is refused
+);
+
+CREATE TABLE IF NOT EXISTS spotify_links (    -- the streamer's Spotify, for song requests
+    discord_id    INTEGER PRIMARY KEY,
+    spotify_id    TEXT    NOT NULL,
+    name          TEXT,
+    product       TEXT,                                -- 'premium' is needed to control playback
+    access_token  TEXT,
+    refresh_token TEXT,
+    expires_at    INTEGER NOT NULL DEFAULT 0,
+    connected_at  INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS song_queue (
@@ -293,6 +306,10 @@ class DB:
         if "overlay_token" not in scols:  # added later: sounds play through an OBS browser source
             self.conn.execute("ALTER TABLE twitch_sound ADD COLUMN overlay_token TEXT")
         self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS twitch_sound_token ON twitch_sound(overlay_token)")
+        gcols = {r[1] for r in self.conn.execute("PRAGMA table_info(song_settings)")}
+        for col, ddl in (("spotify", "INTEGER NOT NULL DEFAULT 1"), ("explicit", "INTEGER NOT NULL DEFAULT 1")):
+            if gcols and col not in gcols:  # added later: Spotify requests, and whether explicit Spotify songs are allowed
+                self.conn.execute(f"ALTER TABLE song_settings ADD COLUMN {col} {ddl}")
         if "defaults_off" not in scols:  # added later: JSON list of default sounds the streamer switched off
             self.conn.execute("ALTER TABLE twitch_sound ADD COLUMN defaults_off TEXT")
         if "mods_manage" not in tcols:  # added later: the streamer's Twitch mods may manage LumenBot on the dashboard
@@ -990,7 +1007,7 @@ class DB:
 
     # ----- song requests -----
     SONG_FIELDS = {"enabled", "who", "max_seconds", "per_user", "queue_max", "cooldown", "voteskip", "approval",
-                   "announce", "youtube", "soundcloud", "volume", "paused", "video", "card_clear", "blocked"}
+                   "announce", "youtube", "soundcloud", "volume", "paused", "video", "card_clear", "spotify", "explicit", "blocked"}
 
     def song_settings(self, discord_id):
         return self.conn.execute("SELECT * FROM song_settings WHERE discord_id=?", (discord_id,)).fetchone()
@@ -1004,6 +1021,30 @@ class DB:
                               (*fields.values(), discord_id))
         self.conn.commit()
 
+    def spotify_get(self, discord_id):
+        return self.conn.execute("SELECT * FROM spotify_links WHERE discord_id=?", (discord_id,)).fetchone()
+
+    def spotify_save(self, discord_id, spotify_id, name, product, access, refresh, expires_at):
+        self.conn.execute(
+            "INSERT INTO spotify_links (discord_id, spotify_id, name, product, access_token, refresh_token, expires_at, connected_at) "
+            "VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(discord_id) DO UPDATE SET spotify_id=excluded.spotify_id, name=excluded.name, "
+            "product=excluded.product, access_token=excluded.access_token, refresh_token=excluded.refresh_token, "
+            "expires_at=excluded.expires_at", (discord_id, spotify_id, name, product, access, refresh, expires_at, int(time.time())))
+        self.conn.commit()
+
+    def spotify_tokens(self, discord_id, access, refresh, expires_at):
+        self.conn.execute("UPDATE spotify_links SET access_token=?, refresh_token=?, expires_at=? WHERE discord_id=?",
+                          (access, refresh, expires_at, discord_id))
+        self.conn.commit()
+
+    def spotify_lost(self, discord_id):
+        self.conn.execute("UPDATE spotify_links SET access_token=NULL, refresh_token=NULL WHERE discord_id=?", (discord_id,))
+        self.conn.commit()
+
+    def spotify_remove(self, discord_id):
+        self.conn.execute("DELETE FROM spotify_links WHERE discord_id=?", (discord_id,))
+        self.conn.commit()
+
     def song_add(self, discord_id, info, user_name, user_id, status):
         top = self.conn.execute("SELECT MAX(sort) FROM song_queue WHERE discord_id=?", (discord_id,)).fetchone()[0] or 0
         self.conn.execute(
@@ -1011,6 +1052,8 @@ class DB:
             "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (discord_id, info["source"], info["ref"], info["url"], info["title"], info["author"], user_name, str(user_id),
              status, top + 1, int(time.time())))
+        if info.get("seconds"):                            # Spotify tells us the length up front
+            self.conn.execute("UPDATE song_queue SET seconds=? WHERE id=last_insert_rowid()", (info["seconds"],))
         # keep the last 100 finished songs per channel for the history list
         self.conn.execute(
             "DELETE FROM song_queue WHERE discord_id=? AND status IN ('played','skipped','rejected','removed') AND id NOT IN "
@@ -1118,6 +1161,7 @@ class DB:
         self.conn.execute("DELETE FROM twitch_rewards WHERE discord_id=?", (discord_id,))
         self.conn.execute("DELETE FROM song_queue WHERE discord_id=?", (discord_id,))
         self.conn.execute("DELETE FROM song_settings WHERE discord_id=?", (discord_id,))
+        self.conn.execute("DELETE FROM spotify_links WHERE discord_id=?", (discord_id,))
         self.conn.execute("DELETE FROM twitch_sound WHERE discord_id=?", (discord_id,))
         self.conn.execute("DELETE FROM twitch_mod_access WHERE discord_id=?", (discord_id,))
         self.conn.execute("DELETE FROM twitch_timers WHERE discord_id=?", (discord_id,))
