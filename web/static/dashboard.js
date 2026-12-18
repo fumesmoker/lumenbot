@@ -265,11 +265,14 @@ function render() {
     <div class="page-head"><div class="gi">${gicon(g)}</div><div>
       <h1>${esc(g.name)}${g.manage ? '<span class="badge">Admin</span>' : ''}</h1>
       <p>${g.members ? g.members + ' members · ' : ''}${d.channel ? 'Posting in #' + esc(d.channel.name) : 'No post channel set'}${d.featured ? ' · ⭐ Featured: ' + esc(memberLabel(d.members.find((m) => m.id === d.featured) || {riot: []})) : ''}</p></div></div>
+    <div class="tw-cols"><div class="tw-col">
     <div class="cards2">${accountCard('lol', d.accounts.lol)}${accountCard('val', d.accounts.val)}</div>
     ${recentCard()}
+    </div><div class="tw-col">
     ${leaderboardCard()}
     ${gamesCard()}
-    ${settingsCard()}`;
+    ${settingsCard()}
+    </div></div>`;
   bind();
 }
 
