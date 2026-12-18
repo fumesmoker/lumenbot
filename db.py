@@ -148,6 +148,25 @@ CREATE TABLE IF NOT EXISTS twitch_sound (     -- !playsound: jumpscare sounds pl
     overlay_token TEXT                                 -- secret part of the OBS overlay link
 );
 
+CREATE TABLE IF NOT EXISTS twitch_rewards (   -- channel-points redeem that plays a jumpscare sound
+    discord_id    INTEGER PRIMARY KEY,
+    twitch_id     TEXT    NOT NULL,
+    access_token  TEXT,                                -- the streamer's token (scope channel:manage:redemptions)
+    refresh_token TEXT,
+    reward_id     TEXT UNIQUE,                         -- the reward LumenBot made on their channel
+    sub_id        TEXT,                                -- EventSub subscription listening for redemptions
+    title         TEXT    NOT NULL DEFAULT 'PlaySound (number)',
+    cost          INTEGER NOT NULL DEFAULT 500,
+    cooldown      INTEGER NOT NULL DEFAULT 30,         -- seconds, 0 = none
+    per_stream    INTEGER NOT NULL DEFAULT 0,          -- 0 = no limit
+    per_user      INTEGER NOT NULL DEFAULT 0,
+    ask_number    INTEGER NOT NULL DEFAULT 1,
+    enabled       INTEGER NOT NULL DEFAULT 1,
+    prompt_count  INTEGER NOT NULL DEFAULT 0,          -- sound count the prompt was written for
+    last_error    TEXT,
+    connected_at  INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS twitch_timers (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     discord_id INTEGER NOT NULL,
@@ -858,7 +877,55 @@ class DB:
         self.conn.execute("UPDATE twitch_sound SET last_played=? WHERE discord_id=?", (int(when), discord_id))
         self.conn.commit()
 
+    # ----- channel-points redeem -----
+    REWARD_FIELDS = {"reward_id", "sub_id", "title", "cost", "cooldown", "per_stream", "per_user", "ask_number",
+                     "enabled", "prompt_count", "last_error"}
+
+    def reward_get(self, discord_id):
+        return self.conn.execute("SELECT r.*, l.twitch_login FROM twitch_rewards r LEFT JOIN twitch_links l "
+                                 "ON l.discord_id=r.discord_id WHERE r.discord_id=?", (discord_id,)).fetchone()
+
+    def reward_by_reward_id(self, reward_id):
+        if not reward_id:
+            return None
+        return self.conn.execute("SELECT r.*, l.twitch_login FROM twitch_rewards r LEFT JOIN twitch_links l "
+                                 "ON l.discord_id=r.discord_id WHERE r.reward_id=?", (reward_id,)).fetchone()
+
+    def reward_rows(self):
+        return self.conn.execute("SELECT r.*, l.twitch_login FROM twitch_rewards r LEFT JOIN twitch_links l "
+                                 "ON l.discord_id=r.discord_id WHERE r.access_token IS NOT NULL").fetchall()
+
+    def reward_connect(self, discord_id, twitch_id, access_token, refresh_token):
+        self.conn.execute(
+            "INSERT INTO twitch_rewards (discord_id, twitch_id, access_token, refresh_token, connected_at) VALUES (?,?,?,?,?) "
+            "ON CONFLICT(discord_id) DO UPDATE SET twitch_id=excluded.twitch_id, access_token=excluded.access_token, "
+            "refresh_token=excluded.refresh_token, last_error=NULL",
+            (discord_id, str(twitch_id), access_token, refresh_token, int(time.time())))
+        self.conn.commit()
+
+    def reward_tokens(self, discord_id, access_token, refresh_token):
+        self.conn.execute("UPDATE twitch_rewards SET access_token=?, refresh_token=? WHERE discord_id=?",
+                          (access_token, refresh_token, discord_id))
+        self.conn.commit()
+
+    def reward_tokens_lost(self, discord_id):
+        self.conn.execute("UPDATE twitch_rewards SET access_token=NULL, refresh_token=NULL WHERE discord_id=?", (discord_id,))
+        self.conn.commit()
+
+    def reward_set(self, discord_id, **fields):
+        bad = set(fields) - self.REWARD_FIELDS
+        assert not bad, bad
+        if fields:
+            self.conn.execute(f"UPDATE twitch_rewards SET {', '.join(k + '=?' for k in fields)} WHERE discord_id=?",
+                              (*fields.values(), discord_id))
+            self.conn.commit()
+
+    def reward_remove(self, discord_id):
+        self.conn.execute("DELETE FROM twitch_rewards WHERE discord_id=?", (discord_id,))
+        self.conn.commit()
+
     def twitch_unlink(self, discord_id):
+        self.conn.execute("DELETE FROM twitch_rewards WHERE discord_id=?", (discord_id,))
         self.conn.execute("DELETE FROM twitch_sound WHERE discord_id=?", (discord_id,))
         self.conn.execute("DELETE FROM twitch_mod_access WHERE discord_id=?", (discord_id,))
         self.conn.execute("DELETE FROM twitch_timers WHERE discord_id=?", (discord_id,))

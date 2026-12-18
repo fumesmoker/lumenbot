@@ -605,3 +605,9 @@ body.hub .twmods{margin-bottom:18px}
 .obs-steps b{color:var(--text);font-weight:600}
 .linkbtn{background:none;border:0;padding:0;color:#b794ff;font:inherit;cursor:pointer;text-decoration:underline}
 @media (max-width:600px){.obs-link{flex-wrap:wrap}.obs-link .in{flex-basis:100%}}
+.rw-box{margin:18px 0 0;padding:14px 16px;border-radius:12px;background:rgba(232,176,75,.06);border:1px solid rgba(232,176,75,.22)}
+.rw-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+.rw-p{font-size:13.5px;margin:0 0 12px}
+.rw-err{font-size:13.5px;margin:0 0 10px;color:#f87171}
+.rw-check{display:flex;align-items:center;gap:8px;font-size:13.5px;min-height:42px;cursor:pointer}
+.rw-box .twform-actions{align-items:center;flex-wrap:wrap}

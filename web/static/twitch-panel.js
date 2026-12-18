@@ -31,6 +31,7 @@ async function twitchSidebar() {
   markTw();
   const q = new URLSearchParams(location.search);
   if (q.has('modverified')) toast(+q.get('modverified') ? `Verified! You can manage ${q.get('modverified')} channel${q.get('modverified') === '1' ? '' : 's'} you mod.` : 'Verified, but none of the channels you mod use LumenBot (or the streamer switched mod access off).', !!+q.get('modverified'));
+  if (RW_MSG[q.get('reward')]) toast(...RW_MSG[q.get('reward')]);
   if (q.has('twitch')) {
     const want = (q.get('twitch') || '').toLowerCase();
     if (want && modded.some((m) => m.login === want)) openTwitch(want);
@@ -78,6 +79,48 @@ function cmdForm() {
 const SOUND_CD = [10, 30, 60, 120, 300, 600, 1800, 3600];
 const cdLabel = (s) => s < 60 ? `${s} s` : s < 3600 ? `${s / 60} min` : '1 h';
 
+const RW_CD = [0, 10, 30, 60, 120, 300, 600, 1800, 3600];
+const RW_MSG = { created: ['Redeem created! It’s on your channel now.', true], allowed: ['Channel points allowed.', true],
+  wrongaccount: ['That was a different Twitch account. Sign in as the channel you connected to LumenBot.', false] };
+
+function rewardBox() {
+  const s = tw.data.sound, r = s.reward, mod = tw.data.role === 'mod';
+  const head = (pill) => `<div class="rw-head"><b>🎟️ Channel points redeem</b>${pill || ''}</div>`;
+  if (mod) {
+    return r && r.made ? `<div class="rw-box">${head(`<span class="obs-state ${r.enabled ? 'on' : ''}">${r.enabled ? '● On' : '○ Paused'}</span>`)}
+      <p class="muted rw-p">Viewers can redeem <b>${esc(r.title)}</b> for ${r.cost.toLocaleString()} points. Only the streamer can change it.</p></div>` : '';
+  }
+  if (!r || !r.allowed) {
+    return `<div class="rw-box">${head()}
+      <p class="muted rw-p">${r ? 'LumenBot lost permission to run your redeem (it was removed on Twitch). Allow it again to keep it working.'
+        : 'Let viewers spend channel points on a jumpscare. LumenBot makes a <b>PlaySound (number)</b> reward on your channel, plays the sound in OBS, and refunds the points if it can’t play (for example, when OBS is closed). Needs Twitch Affiliate or Partner.'}</p>
+      <a class="btn btn-gold btn-sm" href="/twitch/rewards">${r ? 'Allow again on Twitch' : 'Create the redeem'}</a></div>`;
+  }
+  const v = r.made ? r : { title: 'PlaySound (number)', cost: 500, cooldown: 30, per_stream: 0, per_user: 0, ask_number: true, enabled: true };
+  const pill = r.made ? (r.enabled ? (r.listening ? '<span class="obs-state on">● Live on your channel</span>' : '<span class="obs-state">○ Connecting to Twitch…</span>')
+    : '<span class="obs-state">○ Paused</span>') : '<span class="obs-state">○ Not created</span>';
+  const cd = (c) => c === 0 ? 'No cooldown' : c < 60 ? `${c} s` : c < 3600 ? `${c / 60} min` : '1 h';
+  return `<div class="rw-box">${head(pill)}
+    ${r.error && !r.made ? `<p class="rw-err">${esc(r.error)}</p>` : ''}
+    <form class="twform" id="rewardform">
+      <div class="twform-row">
+        <div class="twf-name"><label class="l">Name on Twitch</label><input class="in" name="title" maxlength="45" required value="${esc(v.title)}"></div>
+        <div class="twf-cd"><label class="l">Cost (points)</label><input class="in" name="cost" type="number" min="1" max="1000000" step="1" required value="${v.cost}"></div>
+        <div class="twf-cd"><label class="l">Cooldown</label><select class="in" name="cooldown">${RW_CD.map((c) => `<option value="${c}" ${c === v.cooldown ? 'selected' : ''}>${cd(c)}</option>`).join('')}</select></div>
+      </div>
+      <div class="twform-row">
+        <div class="twf-cd"><label class="l">Max per stream</label><input class="in" name="per_stream" type="number" min="0" max="1000" step="1" value="${v.per_stream}" title="0 = no limit"></div>
+        <div class="twf-cd"><label class="l">Max per viewer per stream</label><input class="in" name="per_user" type="number" min="0" max="100" step="1" value="${v.per_user}" title="0 = no limit"></div>
+        <div class="twf-name"><label class="rw-check"><input type="checkbox" name="ask_number" ${v.ask_number ? 'checked' : ''}> Viewers type a sound number <span class="muted">(otherwise it’s always random)</span></label></div>
+        ${r.made ? `<div><label class="l">On</label><label class="switch" style="margin-top:10px"><input type="checkbox" name="enabled" ${v.enabled ? 'checked' : ''}><i></i></label></div>` : ''}
+      </div>
+      <p class="muted rw-p" style="margin-top:8px">0 means no limit. Changes go straight to Twitch. Points are refunded automatically when a sound can’t play.</p>
+      <div class="twform-actions"><button class="btn btn-gold btn-sm" type="submit">${r.made ? 'Save redeem' : 'Create redeem'}</button>
+        ${r.made ? '<button class="linkbtn" type="button" id="rewarddel">Delete redeem</button>' : ''}
+        <button class="linkbtn" type="button" id="rewardoff">Remove LumenBot’s channel-points access</button></div>
+    </form></div>`;
+}
+
 function soundCard() {
   const s = tw.data.sound;
   if (!s) return '';
@@ -116,7 +159,7 @@ function soundCard() {
   return `<div class="card"><div class="head"><h3>🔊 Jumpscare sounds <span class="badge">${s.count} sound${s.count === 1 ? '' : 's'}</span></h3>${status}</div>
     <p class="muted" style="margin:-8px 0 16px;font-size:14px">When someone types <code>!playsound</code> in ${mod ? 'chat' : 'your chat'}, a random sound plays on stream through ${mod ? 'the streamer’s' : 'your'} OBS, with a little pop-up saying who did it.
       <code>!playsound 3</code> plays sound #3. Sounds only play while the overlay is open in OBS.</p>
-    ${setup}${form}
+    ${setup}${form}${rewardBox()}
     ${pads ? `<div class="pads-wrap"><div class="alts-h">Soundboard</div>${pads}</div>` : ''}</div>`;
 }
 
@@ -230,6 +273,22 @@ function bindTwitch() {
       catch (err) { toast(err.message, false); }
     });
   }
+  const rf = $('#rewardform');
+  if (rf) rf.addEventListener('submit', async (e) => {
+    e.preventDefault(); const btn = rf.querySelector('[type=submit]'); btn.disabled = true;
+    const made = tw.data.sound.reward && tw.data.sound.reward.made;
+    const f = rf.elements;
+    await twDo({ action: 'reward_save', title: f.title.value, cost: +f.cost.value, cooldown: +f.cooldown.value,
+      per_stream: +f.per_stream.value || 0, per_user: +f.per_user.value || 0, ask_number: f.ask_number.checked,
+      enabled: f.enabled ? f.enabled.checked : true }, made ? 'Redeem saved on Twitch.' : 'Redeem created! It’s on your channel now.');
+    btn.disabled = false;
+  });
+  $('#rewarddel')?.addEventListener('click', () => {
+    if (confirm('Delete the channel-points redeem from your Twitch channel?')) twDo({ action: 'reward_delete' }, 'Redeem deleted.');
+  });
+  $('#rewardoff')?.addEventListener('click', () => {
+    if (confirm('Delete the redeem and remove LumenBot’s access to your channel points?')) twDo({ action: 'reward_disconnect' }, 'Channel-points access removed.');
+  });
   $('#obsshow')?.addEventListener('click', (e) => {
     const i = $('#obsurl'); const hide = i.type === 'text';
     i.type = hide ? 'password' : 'text'; e.currentTarget.textContent = hide ? 'Show' : 'Hide';

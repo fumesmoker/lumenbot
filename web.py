@@ -228,6 +228,16 @@ class Web:
             raise web.HTTPFound("/login?next=/dashboard")
         return self._twitch_authorize("mod", "user:read:moderated_channels")
 
+    async def twitch_rewards_login(self, request):
+        """The streamer lets LumenBot create and run a channel-points redeem (and refund it when a sound can't play)."""
+        s = self.session(request)
+        if not s:
+            raise web.HTTPFound("/login?next=/dashboard")
+        if not self.db.twitch_get(s["discord_id"]):
+            raise web.HTTPFound("/twitch")
+        from rewards import SCOPE
+        return self._twitch_authorize("rewards", SCOPE)
+
     async def twitch_bot_login(self, request):
         """The bot owner logs LumenBot's Twitch account in once, so it can read and send chat."""
         s = self.session(request)
@@ -258,6 +268,23 @@ class Web:
             if self.bot.twitch and self.bot.twitch.ws and not self.bot.twitch.ws.closed:
                 await self.bot.twitch.ws.close()      # reconnect as the new bot account
             done = "/twitch?bot=connected"
+        elif kind == "rewards":
+            from rewards import RewardError
+            link = self.db.twitch_get(s["discord_id"])
+            if not link or self.db.twitch_blocked(link):
+                raise web.HTTPFound("/twitch?error=denied")
+            if user["id"] != link["twitch_id"]:
+                raise web.HTTPFound("/dashboard?twitch&reward=wrongaccount")
+            self.db.reward_connect(s["discord_id"], user["id"], tok["access_token"], tok.get("refresh_token"))
+            done = "/dashboard?twitch&reward=allowed"
+            if not self.db.reward_get(s["discord_id"])["reward_id"]:
+                try:
+                    await self.bot.rewards.create(s["discord_id"])
+                    done = "/dashboard?twitch&reward=created"
+                except RewardError as ex:
+                    self.db.reward_set(s["discord_id"], last_error=str(ex))
+                except aiohttp.ClientError:
+                    self.db.reward_set(s["discord_id"], last_error="Couldn't reach Twitch. Try creating the redeem again.")
         elif kind == "mod":
             if self.db.is_banned("twitch", user["id"]):
                 raise web.HTTPFound("/dashboard?moderror=banned")
@@ -323,6 +350,10 @@ class Web:
                 return web.json_response({"error": "This channel has been blocked from LumenBot."}, status=403)
             self.db.twitch_set_enabled(s["discord_id"], bool(body.get("enabled")))
         elif action == "unlink":
+            try:
+                await self.bot.rewards.disconnect(s["discord_id"])
+            except Exception:
+                log.exception("Removing the channel-points redeem failed")
             self.db.twitch_unlink(s["discord_id"])
         else:
             return web.json_response({"error": "Unknown action."}, status=400)
@@ -349,6 +380,8 @@ class Web:
         from twitch_cmds import BUILTINS
         from sounds import sound_list
         s, link, role = self._tw_link(request, request.query.get("channel"))
+        if role == "owner":
+            await self._reward_refresh(link["discord_id"])
         off = self.db.twitch_disabled(link)
         owner = link["discord_id"]
         chat = self.bot.twitch
@@ -389,7 +422,32 @@ class Web:
             view.update(who=cfg["who"], cooldown=cfg["cooldown"], enabled=bool(cfg["enabled"]))
         if role == "owner":                      # the link is a secret: only the streamer sees it
             view["url"] = f"/overlay/{self.db.sound_token(uid)}"
+        r = self.db.reward_get(uid)
+        view["reward"] = None if not r else {
+            "allowed": bool(r["access_token"]), "made": bool(r["reward_id"]), "title": r["title"], "cost": r["cost"],
+            "cooldown": r["cooldown"], "per_stream": r["per_stream"], "per_user": r["per_user"],
+            "ask_number": bool(r["ask_number"]), "enabled": bool(r["enabled"]),
+            "listening": bool(r["sub_id"]), "error": r["last_error"] if role == "owner" else None}
         return view
+
+    async def _reward_refresh(self, uid):
+        """Pick up changes made on Twitch (at most once a minute per streamer)."""
+        if time.time() - self._tw_test.get(("reward", uid), 0) < 60:
+            return
+        self._tw_test[("reward", uid)] = time.time()
+        try:
+            await asyncio.wait_for(self.bot.rewards.check(uid), 5)
+        except Exception as ex:
+            log.info("Reward check for %s: %s", uid, ex)
+
+    async def twitch_eventsub(self, request):
+        """Twitch EventSub webhook: channel-points redemptions of LumenBot's redeem."""
+        body = await request.read()
+        try:
+            status, text = await self.bot.rewards.webhook(request.headers, body)
+        except (ValueError, KeyError):
+            return web.Response(status=400)
+        return web.Response(status=status, text=text or None, content_type="text/plain" if text else None)
 
     # ---------------- OBS overlay for !playsound (no sign-in: the secret link is the key) ----------------
     def _overlay_row(self, request):
@@ -515,6 +573,37 @@ class Web:
                 return err("Only the streamer can change this.")
             self.db.sound_token(uid, new=True)
             self.bot.overlay.kick(uid)
+        elif action in ("reward_save", "reward_delete", "reward_disconnect"):
+            from rewards import COOLDOWNS, RewardError
+            if role != "owner":
+                return err("Only the streamer can change the channel-points redeem.")
+            row = self.db.reward_get(uid)
+            if not row or not row["access_token"]:
+                return err("Allow LumenBot to manage your channel points first.")
+            try:
+                if action == "reward_save":
+                    title = " ".join(str(body.get("title", "")).split())
+                    if not 1 <= len(title) <= 45:
+                        return err("The redeem name needs 1 to 45 characters.")
+                    if chatfilter.mask(title) != title:
+                        return err("That name isn't allowed.")
+                    cd = as_int(body.get("cooldown"), 0, 3600, 30)
+                    o = {"title": title, "cost": as_int(body.get("cost"), 1, 1_000_000, 500),
+                         "cooldown": cd if cd in COOLDOWNS else 30, "ask_number": bool(body.get("ask_number", True)),
+                         "per_stream": as_int(body.get("per_stream"), 0, 1000, 0),
+                         "per_user": as_int(body.get("per_user"), 0, 100, 0), "enabled": bool(body.get("enabled", True))}
+                    if row["reward_id"]:
+                        await self.bot.rewards.update(uid, o)
+                    else:
+                        await self.bot.rewards.create(uid, o)
+                elif action == "reward_delete":
+                    await self.bot.rewards.delete(uid)
+                else:
+                    await self.bot.rewards.disconnect(uid)
+            except RewardError as ex:
+                return err(str(ex))
+            except aiohttp.ClientError:
+                return err("Couldn't reach Twitch. Try again in a moment.")
         elif action == "timer_save":
             msg = " ".join(str(body.get("message", "")).split())
             tid = body.get("id")
@@ -803,6 +892,7 @@ class Web:
             web.get("/api/stats", self.api_stats),
             web.get("/twitch", self.twitch_page), web.get("/twitch/connect", self.twitch_connect),
             web.get("/twitch/bot-login", self.twitch_bot_login), web.get("/twitch/mod", self.twitch_mod_login), web.get("/twitch/callback", self.twitch_callback),
+            web.get("/twitch/rewards", self.twitch_rewards_login), web.post("/twitch/eventsub", self.twitch_eventsub),
             web.get("/api/twitch", self.api_twitch), web.post("/api/twitch", self.api_twitch_update),
             web.get("/api/twitch/custom", self.api_twitch_custom),
             web.get("/api/twitch/sound-file", self.api_twitch_sound_file), web.post("/api/twitch/custom", self.api_twitch_custom_update),
