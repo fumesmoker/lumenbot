@@ -183,14 +183,17 @@ class Songs:
         return {"source": kind, "ref": play, "url": url, "title": title[:150], "author": author[:80]}
 
     # ---------------- chat ----------------
-    async def request(self, link, user: str, user_id: str, arg: str, mod: bool, sub: bool) -> str | None:
+    async def request(self, link, user: str, user_id: str, arg: str, mod: bool, sub: bool, redeem: bool = False) -> str | None:
+        """redeem: paid for with channel points, so who-can-request, the cooldown and the per-viewer limit don't apply."""
         uid = link["discord_id"]
         st = self.settings(uid)
         if not st["enabled"]:
             return None
-        if st["who"] == "mods" and not mod:
+        if redeem:
+            mod = False
+        elif st["who"] == "mods" and not mod:
             return None
-        if st["who"] == "subs" and not (mod or sub):
+        elif st["who"] == "subs" and not (mod or sub):
             return f"@{user} Song requests are for subs, VIPs and mods here."
         found = parse_link(arg) or sp.parse(arg)
         spot = bool(st["spotify"] and self.spotify_ready(uid))
@@ -203,14 +206,14 @@ class Songs:
             return f"@{user} Spotify requests aren't switched on here."
         if (found[0] == "youtube" and not st["youtube"]) or (found[0].startswith("soundcloud") and not st["soundcloud"]):
             return f"@{user} {'YouTube' if found[0] == 'youtube' else 'SoundCloud'} links are switched off here."
-        if not mod:
+        if not mod and not redeem:
             wait = self.last_request.get((uid, user_id), 0) + st["cooldown"] - time.time()
             if wait > 0:
                 return f"@{user} You can request again in {int(wait) + 1}s."
         queue = self.db.song_queue(uid)
         if len(queue) >= st["queue_max"]:
             return f"@{user} The queue is full ({st['queue_max']} songs). Try again later."
-        if not mod and sum(1 for q in queue if q["user_id"] == user_id) >= st["per_user"]:
+        if not mod and not redeem and sum(1 for q in queue if q["user_id"] == user_id) >= st["per_user"]:
             return f"@{user} You already have {st['per_user']} song{'s' if st['per_user'] > 1 else ''} in the queue."
         try:
             if found[0] == "spotify-search":

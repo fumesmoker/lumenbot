@@ -95,7 +95,7 @@ const SOUND_CD = [10, 30, 60, 120, 300, 600, 1800, 3600];
 const cdLabel = (s) => s < 60 ? `${s} s` : s < 3600 ? `${s / 60} min` : '1 h';
 
 const RW_CD = [0, 10, 30, 60, 120, 300, 600, 1800, 3600];
-const RW_MSG = { created: ['Redeem created! It’s on your channel now.', true], allowed: ['Channel points allowed.', true],
+const RW_MSG = { created: ['Redeem created! It’s on your channel now.', true], srcreated: ['Song request redeem created! It’s on your channel now.', true], allowed: ['Channel points allowed.', true],
   wrongaccount: ['That was a different Twitch account. Sign in as the channel you connected to LumenBot.', false] };
 
 function rewardBox() {
@@ -217,6 +217,7 @@ function songsCard() {
       Playing copyrighted music on Twitch can get VODs muted or draw DMCA strikes.</p>
     ${setup}
     <div id="songlive">${songLive()}</div>
+    ${songRedeemBox()}
     <form class="twform" id="songform" style="margin-top:18px">
       <div class="alts-h">Rules</div>
       <div class="twform-row">
@@ -241,6 +242,43 @@ function songsCard() {
       <label class="l">Blocked words <span class="muted">· requests with one of these in the title or artist are refused (comma-separated)</span></label>
       <textarea class="in" name="blocked" rows="2" maxlength="2000" placeholder="earrape, 10 hours">${esc(d.blocked.join(', '))}</textarea>
       <div class="twform-actions"><button class="btn btn-gold btn-sm" type="submit">Save song settings</button></div>
+    </form></div>`;
+}
+
+function songRedeemBox() {
+  const r = tw.songs.redeem, mod = tw.data.role === 'mod';
+  const head = (pill) => `<div class="rw-head"><b>🎟️ Song request redeem</b>${pill || ''}</div>`;
+  if (mod) {
+    return r && r.made ? `<div class="rw-box" style="margin-top:16px">${head(`<span class="obs-state ${r.enabled ? 'on' : ''}">${r.enabled ? '● On' : '○ Paused'}</span>`)}
+      <p class="muted rw-p">Viewers can redeem <b>${esc(r.title)}</b> for ${r.cost.toLocaleString()} points. Only the streamer can change it.</p></div>` : '';
+  }
+  if (!r) return '';
+  if (!r.allowed) {
+    return `<div class="rw-box" style="margin-top:16px">${head()}
+      <p class="muted rw-p">${r.lost ? 'LumenBot lost permission to manage your channel points. Allow it again to keep your redeems working.'
+        : 'Let viewers spend channel points on a song. LumenBot makes a <b>Song request</b> reward where they paste a YouTube, SoundCloud or Spotify link (or a song name with Spotify). It follows your song rules, skips the chat cooldown and per-viewer limit, and refunds the points if the song can’t be added. Needs Twitch Affiliate or Partner.'}</p>
+      <a class="btn btn-gold btn-sm" href="/twitch/rewards?for=songs">${r.lost ? 'Allow again on Twitch' : 'Create the song redeem'}</a></div>`;
+  }
+  const v = r.made ? r : { title: 'Song request', cost: 1000, cooldown: 0, per_stream: 0, per_user: 0, enabled: true };
+  const pill = r.made ? (r.enabled ? (r.listening ? '<span class="obs-state on">● Live on your channel</span>' : '<span class="obs-state">○ Connecting to Twitch…</span>')
+    : '<span class="obs-state">○ Paused</span>') : '<span class="obs-state">○ Not created</span>';
+  const cd = (c) => c === 0 ? 'No cooldown' : c < 60 ? `${c} s` : c < 3600 ? `${c / 60} min` : '1 h';
+  return `<div class="rw-box" style="margin-top:16px">${head(pill)}
+    ${r.error && !r.made ? `<p class="rw-err">${esc(r.error)}</p>` : ''}
+    <p class="muted rw-p">Viewers paste a link (or a song name with Spotify) when they redeem. Your song rules apply; the points are refunded if it can’t be added.</p>
+    <form class="twform" id="srrewardform">
+      <div class="twform-row">
+        <div class="twf-name"><label class="l">Name on Twitch</label><input class="in" name="title" maxlength="45" required value="${esc(v.title)}"></div>
+        <div class="twf-cd"><label class="l">Cost (points)</label><input class="in" name="cost" type="number" min="1" max="1000000" step="1" required value="${v.cost}"></div>
+        <div class="twf-cd"><label class="l">Cooldown</label><select class="in" name="cooldown">${RW_CD.map((c) => `<option value="${c}" ${c === v.cooldown ? 'selected' : ''}>${cd(c)}</option>`).join('')}</select></div>
+      </div>
+      <div class="twform-row">
+        <div class="twf-cd"><label class="l">Max per stream</label><input class="in" name="per_stream" type="number" min="0" max="1000" step="1" value="${v.per_stream}" title="0 = no limit"></div>
+        <div class="twf-cd"><label class="l">Max per viewer per stream</label><input class="in" name="per_user" type="number" min="0" max="100" step="1" value="${v.per_user}" title="0 = no limit"></div>
+        ${r.made ? `<div><label class="l">On</label><label class="switch" style="margin-top:10px"><input type="checkbox" name="enabled" ${v.enabled ? 'checked' : ''}><i></i></label></div>` : ''}
+      </div>
+      <div class="twform-actions"><button class="btn btn-gold btn-sm" type="submit">${r.made ? 'Save redeem' : 'Create redeem'}</button>
+        ${r.made ? '<button class="linkbtn" type="button" id="srrewarddel">Delete redeem</button>' : ''}</div>
     </form></div>`;
 }
 
@@ -274,6 +312,13 @@ function bindSongs() {
       card_clear: +x.card_clear.value, blocked: x.blocked.value, spotify: !!(x.spotify && x.spotify.checked),
       explicit: x.explicit ? x.explicit.checked : true }, 'Song settings saved.');
   });
+  const rf = document.getElementById('srrewardform');
+  rf?.addEventListener('submit', (e) => {
+    e.preventDefault(); const x = rf.elements;
+    twDo({ action: 'songreward_save', title: x.title.value, cost: +x.cost.value, cooldown: +x.cooldown.value, per_stream: +x.per_stream.value,
+      per_user: +x.per_user.value, enabled: x.enabled ? x.enabled.checked : true }, tw.songs.redeem.made ? 'Redeem saved.' : 'Song request redeem created!');
+  });
+  $('#srrewarddel')?.addEventListener('click', () => { if (confirm('Delete the song request redeem from your channel?')) twDo({ action: 'songreward_delete' }, 'Redeem deleted.'); });
   $('#spout')?.addEventListener('click', () => { if (confirm('Disconnect Spotify? Spotify requests stop until you connect again.')) twDo({ action: 'song_spotify_disconnect' }, 'Spotify disconnected.'); });
   $('#songshow')?.addEventListener('click', (e) => {
     const i = $('#songurl'); const hide = i.type === 'text'; i.type = hide ? 'password' : 'text'; e.currentTarget.textContent = hide ? 'Show' : 'Hide';

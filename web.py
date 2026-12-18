@@ -238,7 +238,7 @@ class Web:
         if not self.db.twitch_get(s["discord_id"]):
             raise web.HTTPFound("/twitch")
         from rewards import SCOPE
-        return self._twitch_authorize("rewards", SCOPE)
+        return self._twitch_authorize("srreward" if request.query.get("for") == "songs" else "rewards", SCOPE)
 
     async def spotify_login(self, request):
         """The streamer signs in to Spotify, so Spotify song requests play in their own Spotify app."""
@@ -273,6 +273,7 @@ class Web:
         resp.del_cookie(SPOTIFY_STATE_COOKIE)
         if result == "connected":
             asyncio.create_task(self.bot.songs.advance(s["discord_id"]))
+            asyncio.create_task(self.bot.rewards.song_refresh_prompt(s["discord_id"]))
         return resp
 
     async def twitch_bot_login(self, request):
@@ -305,7 +306,7 @@ class Web:
             if self.bot.twitch and self.bot.twitch.ws and not self.bot.twitch.ws.closed:
                 await self.bot.twitch.ws.close()      # reconnect as the new bot account
             done = "/twitch?bot=connected"
-        elif kind == "rewards":
+        elif kind in ("rewards", "srreward"):
             from rewards import RewardError
             link = self.db.twitch_get(s["discord_id"])
             if not link or self.db.twitch_blocked(link):
@@ -314,7 +315,17 @@ class Web:
                 raise web.HTTPFound("/dashboard?twitch&reward=wrongaccount")
             self.db.reward_connect(s["discord_id"], user["id"], tok["access_token"], tok.get("refresh_token"))
             done = "/dashboard?twitch&reward=allowed"
-            if not self.db.reward_get(s["discord_id"])["reward_id"]:
+            if kind == "srreward":                 # came from the Song requests card: make the song redeem
+                sr = self.db.songreward_get(s["discord_id"])
+                if not sr or not sr["reward_id"]:
+                    try:
+                        await self.bot.rewards.song_create(s["discord_id"])
+                        done = "/dashboard?twitch&reward=srcreated"
+                    except RewardError as ex:
+                        self.db.songreward_set(s["discord_id"], last_error=str(ex))
+                    except aiohttp.ClientError:
+                        self.db.songreward_set(s["discord_id"], last_error="Couldn't reach Twitch. Try creating the redeem again.")
+            elif not self.db.reward_get(s["discord_id"])["reward_id"]:
                 try:
                     await self.bot.rewards.create(s["discord_id"])
                     done = "/dashboard?twitch&reward=created"
@@ -598,6 +609,7 @@ class Web:
             "blocked": st["blocked_list"], "who_options": SONG_WHO, "limits": LIMITS,
             "connected": songs.hub.connected(uid),
             "spotify": self._spotify_view(uid, role),
+            "redeem": self._song_redeem_view(uid, role),
             "now": dict(self._song_row(cur), at=at, length=length) if cur else None,
             "queue": [self._song_row(r, i) for i, r in enumerate(self.db.song_queue(uid), 1)],
             "history": [self._song_row(r) for r in self.db.song_history(uid)],
@@ -605,6 +617,18 @@ class Web:
         if role == "owner":
             data["url"] = f"/overlay/{self.db.sound_token(uid)}/songs"
         return web.json_response(data)
+
+    def _song_redeem_view(self, uid, role):
+        r, sr = self.db.reward_get(uid), self.db.songreward_get(uid)
+        made = bool(sr and sr["reward_id"])
+        if role != "owner":
+            return {"made": made, "title": sr["title"], "cost": sr["cost"], "enabled": bool(sr["enabled"])} if made else None
+        view = {"allowed": bool(r and r["access_token"]), "lost": bool(r and not r["access_token"]), "made": made,
+                "listening": bool(sr and sr["sub_id"]), "error": sr["last_error"] if sr else None}
+        for k in ("title", "cost", "cooldown", "per_stream", "per_user"):
+            view[k] = sr[k] if sr else None
+        view["enabled"] = bool(sr["enabled"]) if sr else True
+        return view
 
     def _spotify_view(self, uid, role):
         sp = self.bot.spotify
@@ -636,6 +660,7 @@ class Web:
                 explicit=int(bool(body.get("explicit", True))))
             songs.hub.send(uid, "video", {"video": int(bool(body.get("video", True))), "card_clear": as_int(body.get("card_clear"), 0, 100, 0)})
             await songs.advance(uid)
+            asyncio.create_task(self.bot.rewards.song_refresh_prompt(uid))
         elif action == "song_spotify_disconnect":
             if role != "owner":
                 return err("Only the streamer can disconnect Spotify.")
@@ -643,6 +668,7 @@ class Web:
             if cur and cur["source"] == "spotify":
                 await songs.skip(uid)
             self.db.spotify_remove(uid)
+            asyncio.create_task(self.bot.rewards.song_refresh_prompt(uid))
         elif action == "song_video":
             self.db.song_settings_save(uid, video=int(bool(body.get("on"))))
             songs.hub.send(uid, "video", {"video": int(bool(body.get("on")))})
@@ -920,6 +946,35 @@ class Web:
             self.bot.songs.hub.kick(uid)
         elif action.startswith("song_"):
             return await self._song_action(uid, role, action, body, err, as_int)
+        elif action in ("songreward_save", "songreward_delete"):
+            from rewards import COOLDOWNS, RewardError
+            if role != "owner":
+                return err("Only the streamer can change the channel-points redeem.")
+            row = self.db.reward_get(uid)
+            if not row or not row["access_token"]:
+                return err("Allow LumenBot to manage your channel points first.")
+            try:
+                if action == "songreward_save":
+                    title = " ".join(str(body.get("title", "")).split())
+                    if not 1 <= len(title) <= 45:
+                        return err("The redeem name needs 1 to 45 characters.")
+                    if chatfilter.mask(title) != title:
+                        return err("That name isn't allowed.")
+                    cd = as_int(body.get("cooldown"), 0, 3600, 0)
+                    o = {"title": title, "cost": as_int(body.get("cost"), 1, 1_000_000, 1000),
+                         "cooldown": cd if cd in COOLDOWNS else 0, "per_stream": as_int(body.get("per_stream"), 0, 1000, 0),
+                         "per_user": as_int(body.get("per_user"), 0, 100, 0), "enabled": bool(body.get("enabled", True))}
+                    sr = self.db.songreward_get(uid)
+                    if sr and sr["reward_id"]:
+                        await self.bot.rewards.song_update(uid, o)
+                    else:
+                        await self.bot.rewards.song_create(uid, o)
+                else:
+                    await self.bot.rewards.song_delete(uid)
+            except RewardError as ex:
+                return err(str(ex))
+            except aiohttp.ClientError:
+                return err("Couldn't reach Twitch. Try again in a moment.")
         elif action in ("reward_save", "reward_delete", "reward_disconnect"):
             from rewards import COOLDOWNS, RewardError
             if role != "owner":

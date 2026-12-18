@@ -230,6 +230,19 @@ CREATE TABLE IF NOT EXISTS twitch_rewards (   -- channel-points redeem that play
     connected_at  INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS song_rewards (     -- channel-points redeem that requests a song (uses the twitch_rewards token)
+    discord_id INTEGER PRIMARY KEY,
+    reward_id  TEXT UNIQUE,
+    sub_id     TEXT,
+    title      TEXT    NOT NULL DEFAULT 'Song request',
+    cost       INTEGER NOT NULL DEFAULT 1000,
+    cooldown   INTEGER NOT NULL DEFAULT 0,
+    per_stream INTEGER NOT NULL DEFAULT 0,
+    per_user   INTEGER NOT NULL DEFAULT 0,
+    enabled    INTEGER NOT NULL DEFAULT 1,
+    last_error TEXT
+);
+
 CREATE TABLE IF NOT EXISTS twitch_timers (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     discord_id INTEGER NOT NULL,
@@ -1166,10 +1179,35 @@ class DB:
 
     def reward_remove(self, discord_id):
         self.conn.execute("DELETE FROM twitch_rewards WHERE discord_id=?", (discord_id,))
+        self.conn.execute("DELETE FROM song_rewards WHERE discord_id=?", (discord_id,))
+        self.conn.commit()
+
+    # ----- the song-request redeem -----
+    SONG_REWARD_FIELDS = {"reward_id", "sub_id", "title", "cost", "cooldown", "per_stream", "per_user", "enabled", "last_error"}
+
+    def songreward_get(self, discord_id):
+        return self.conn.execute("SELECT * FROM song_rewards WHERE discord_id=?", (discord_id,)).fetchone()
+
+    def songreward_by_reward_id(self, reward_id):
+        if not reward_id:
+            return None
+        return self.conn.execute("SELECT * FROM song_rewards WHERE reward_id=?", (reward_id,)).fetchone()
+
+    def songreward_rows(self):
+        return self.conn.execute("SELECT * FROM song_rewards WHERE reward_id IS NOT NULL").fetchall()
+
+    def songreward_set(self, discord_id, **fields):
+        bad = set(fields) - self.SONG_REWARD_FIELDS
+        assert not bad, bad
+        self.conn.execute("INSERT OR IGNORE INTO song_rewards (discord_id) VALUES (?)", (discord_id,))
+        if fields:
+            self.conn.execute(f"UPDATE song_rewards SET {', '.join(k + '=?' for k in fields)} WHERE discord_id=?",
+                              (*fields.values(), discord_id))
         self.conn.commit()
 
     def twitch_unlink(self, discord_id):
         self.conn.execute("DELETE FROM twitch_rewards WHERE discord_id=?", (discord_id,))
+        self.conn.execute("DELETE FROM song_rewards WHERE discord_id=?", (discord_id,))
         self.conn.execute("DELETE FROM song_queue WHERE discord_id=?", (discord_id,))
         self.conn.execute("DELETE FROM song_settings WHERE discord_id=?", (discord_id,))
         self.conn.execute("DELETE FROM spotify_links WHERE discord_id=?", (discord_id,))

@@ -35,6 +35,8 @@ SUB_TYPE = "channel.channel_points_custom_reward_redemption.add"
 DEFAULTS = {"title": "PlaySound (number)", "cost": 500, "cooldown": 30, "ask_number": True, "per_stream": 0, "per_user": 0}
 COOLDOWNS = [0, 10, 30, 60, 120, 300, 600, 1800, 3600]
 COLOR = "#E8B04B"
+SONG_DEFAULTS = {"title": "Song request", "cost": 1000, "cooldown": 0, "per_stream": 0, "per_user": 0}
+SONG_COLOR = "#9146FF"
 
 
 class RewardError(Exception):
@@ -215,12 +217,13 @@ class Rewards:
         self.db.reward_set(row["discord_id"], reward_id=None, sub_id=None)
 
     async def disconnect(self, uid: int):
-        """Delete the reward, stop listening, and give the permission back to the streamer."""
+        """Delete the rewards, stop listening, and give the permission back to the streamer."""
         row = self.db.reward_get(uid)
         if not row:
             return
         try:
             await self.delete(uid)
+            await self.song_delete(uid)
             if row["access_token"]:
                 async with self.s.post(REVOKE_URL, data={"client_id": self.auth.client_id, "token": row["access_token"]}):
                     pass
@@ -252,18 +255,133 @@ class Rewards:
                                per_stream=ps.get("max_per_stream", 0) if ps.get("is_enabled") else 0,
                                per_user=pu.get("max_per_user_per_stream", 0) if pu.get("is_enabled") else 0)
 
+    # ---------------- the song-request reward ----------------
+    def song_prompt(self, uid: int) -> str:
+        st = self.bot.songs.settings(uid)
+        kinds = [n for n, on in (("YouTube", st["youtube"]), ("SoundCloud", st["soundcloud"]),
+                                 ("Spotify", st["spotify"] and self.bot.songs.spotify_ready(uid))) if on]
+        text = f"Paste a {', '.join(kinds[:-1]) + ' or ' + kinds[-1] if len(kinds) > 1 else (kinds[0] if kinds else 'song')} link"
+        if "Spotify" in kinds:
+            text += " or type the artist and song name"
+        return text + ". Points are refunded if it can't be added."
+
+    def _song_body(self, o: dict, uid: int) -> dict:
+        return {"title": o["title"], "cost": o["cost"], "is_enabled": o.get("enabled", True), "background_color": SONG_COLOR,
+                "prompt": self.song_prompt(uid), "is_user_input_required": True,
+                "is_global_cooldown_enabled": o["cooldown"] > 0, "global_cooldown_seconds": max(o["cooldown"], 1),
+                "is_max_per_stream_enabled": o["per_stream"] > 0, "max_per_stream": max(o["per_stream"], 1),
+                "is_max_per_user_per_stream_enabled": o["per_user"] > 0, "max_per_user_per_stream": max(o["per_user"], 1),
+                "should_redemptions_skip_request_queue": False}
+
+    @staticmethod
+    def _song_fields(o: dict) -> dict:
+        return {"title": o["title"], "cost": o["cost"], "cooldown": o["cooldown"], "per_stream": o["per_stream"],
+                "per_user": o["per_user"], "enabled": int(o.get("enabled", True))}
+
+    async def song_create(self, uid: int, opts: dict | None = None):
+        row = self.db.reward_get(uid)
+        if not row or not row["access_token"]:
+            raise RewardError("Allow LumenBot to manage your channel points first.")
+        o = dict(SONG_DEFAULTS, **(opts or {}))
+        st, data = await self.helix(row, "POST", "/channel_points/custom_rewards", {"broadcaster_id": row["twitch_id"]},
+                                    self._song_body(o, uid))
+        if st != 200 or not data.get("data"):
+            raise self._twitch_error(st, data)
+        self.db.songreward_set(uid, reward_id=data["data"][0]["id"], last_error=None, **self._song_fields(o))
+        log.info("Created song-request reward for %s (#%s)", uid, row["twitch_login"])
+        await self.song_subscribe(uid)
+
+    async def song_update(self, uid: int, o: dict):
+        row, sr = self.db.reward_get(uid), self.db.songreward_get(uid)
+        if not row or not sr or not sr["reward_id"]:
+            raise RewardError("There's no song redeem to change. Create it first.")
+        st, data = await self.helix(row, "PATCH", "/channel_points/custom_rewards",
+                                    {"broadcaster_id": row["twitch_id"], "id": sr["reward_id"]}, self._song_body(o, uid))
+        if st == 404:
+            await self._song_gone(uid)
+            raise RewardError("That redeem was deleted on Twitch. Create it again.")
+        if st != 200:
+            raise self._twitch_error(st, data)
+        self.db.songreward_set(uid, last_error=None, **self._song_fields(o))
+
+    async def song_refresh_prompt(self, uid: int):
+        """Keep the redeem's prompt in step with the sources allowed (after song settings or Spotify change)."""
+        row, sr = self.db.reward_get(uid), self.db.songreward_get(uid)
+        if row and row["access_token"] and sr and sr["reward_id"]:
+            try:
+                await self.helix(row, "PATCH", "/channel_points/custom_rewards",
+                                 {"broadcaster_id": row["twitch_id"], "id": sr["reward_id"]}, {"prompt": self.song_prompt(uid)})
+            except (RewardError, aiohttp.ClientError):
+                pass
+
+    async def song_delete(self, uid: int):
+        row, sr = self.db.reward_get(uid), self.db.songreward_get(uid)
+        if not sr or not sr["reward_id"]:
+            return
+        if row and row["access_token"]:
+            try:
+                await self.helix(row, "DELETE", "/channel_points/custom_rewards",
+                                 {"broadcaster_id": row["twitch_id"], "id": sr["reward_id"]})
+            except (RewardError, aiohttp.ClientError):
+                pass
+        await self._song_gone(uid)
+
+    async def _song_gone(self, uid: int):
+        sr = self.db.songreward_get(uid)
+        if sr and sr["sub_id"]:
+            await self.app_helix("DELETE", "/eventsub/subscriptions", {"id": sr["sub_id"]})
+        self.db.songreward_set(uid, reward_id=None, sub_id=None)
+
+    async def song_check(self, uid: int):
+        row, sr = self.db.reward_get(uid), self.db.songreward_get(uid)
+        if not row or not row["access_token"] or not sr or not sr["reward_id"]:
+            return
+        st, data = await self.helix(row, "GET", "/channel_points/custom_rewards",
+                                    {"broadcaster_id": row["twitch_id"], "id": sr["reward_id"], "only_manageable_rewards": "true"})
+        if st == 404 or (st == 200 and not data.get("data")):
+            log.info("Song reward for %s was deleted on Twitch", uid)
+            await self._song_gone(uid)
+        elif st == 200:
+            r = data["data"][0]
+            cd = r.get("global_cooldown_setting") or {}
+            ps = r.get("max_per_stream_setting") or {}
+            pu = r.get("max_per_user_per_stream_setting") or {}
+            self.db.songreward_set(uid, title=r["title"], cost=r["cost"], enabled=int(r["is_enabled"]),
+                                   cooldown=cd.get("global_cooldown_seconds", 0) if cd.get("is_enabled") else 0,
+                                   per_stream=ps.get("max_per_stream", 0) if ps.get("is_enabled") else 0,
+                                   per_user=pu.get("max_per_user_per_stream", 0) if pu.get("is_enabled") else 0)
+
+    async def song_subscribe(self, uid: int):
+        row, sr = self.db.reward_get(uid), self.db.songreward_get(uid)
+        if not row or not sr or not sr["reward_id"]:
+            return
+        sid = await self._subscribe(row["twitch_id"], sr["reward_id"], uid)
+        if sid:
+            self.db.songreward_set(uid, sub_id=sid)
+        elif sid is None:
+            self.db.songreward_set(uid, last_error="Twitch didn't accept the redeem listener. It retries every hour.")
+
     # ---------------- EventSub ----------------
+    async def _subscribe(self, twitch_id: str, reward_id: str, uid) -> str | bool | None:
+        """The new subscription id; False if Twitch says it already exists; None if it failed."""
+        st, data = await self.app_helix("POST", "/eventsub/subscriptions", body={
+            "type": SUB_TYPE, "version": "1",
+            "condition": {"broadcaster_user_id": twitch_id, "reward_id": reward_id},
+            "transport": {"method": "webhook", "callback": self.callback_url, "secret": self.secret}})
+        if st == 202 and data.get("data"):
+            return data["data"][0]["id"]
+        if st == 409:                                          # already subscribed
+            return False
+        log.warning("EventSub subscribe failed for %s: %s %s", uid, st, data.get("message"))
+        return None
+
     async def subscribe(self, row):
         if not row or not row["reward_id"]:
             return
-        st, data = await self.app_helix("POST", "/eventsub/subscriptions", body={
-            "type": SUB_TYPE, "version": "1",
-            "condition": {"broadcaster_user_id": row["twitch_id"], "reward_id": row["reward_id"]},
-            "transport": {"method": "webhook", "callback": self.callback_url, "secret": self.secret}})
-        if st == 202 and data.get("data"):
-            self.db.reward_set(row["discord_id"], sub_id=data["data"][0]["id"])
-        elif st != 409:                                        # 409: already subscribed
-            log.warning("EventSub subscribe failed for %s: %s %s", row["discord_id"], st, data.get("message"))
+        sid = await self._subscribe(row["twitch_id"], row["reward_id"], row["discord_id"])
+        if sid:
+            self.db.reward_set(row["discord_id"], sub_id=sid)
+        elif sid is None:
             self.db.reward_set(row["discord_id"], last_error="Twitch didn't accept the redeem listener. It retries every hour.")
 
     async def upkeep_loop(self):
@@ -305,6 +423,16 @@ class Rewards:
                 if not ok and not await self._refresh(row):
                     continue
                 await self.check(uid)
+                await self.song_check(uid)
+                sr = self.db.songreward_get(uid)
+                if sr and sr["reward_id"]:
+                    ssub = listening.get(sr["reward_id"])
+                    if not ssub or ssub["status"] not in ("enabled", "webhook_callback_verification_pending"):
+                        if ssub:
+                            await self.app_helix("DELETE", "/eventsub/subscriptions", {"id": ssub["id"]})
+                        await self.song_subscribe(uid)
+                    elif ssub["id"] != sr["sub_id"]:
+                        self.db.songreward_set(uid, sub_id=ssub["id"])
                 row = self.db.reward_get(uid)
                 if not row["reward_id"]:
                     continue
@@ -346,11 +474,16 @@ class Rewards:
         if kind == "revocation":
             sub = msg.get("subscription", {})
             log.info("Twitch stopped a redeem listener (%s)", sub.get("status"))
-            row = self.db.reward_by_reward_id(sub.get("condition", {}).get("reward_id"))
+            rid = sub.get("condition", {}).get("reward_id")
+            row = self.db.reward_by_reward_id(rid)
+            srow = self.db.songreward_by_reward_id(rid)
             if row:
                 self.db.reward_set(row["discord_id"], sub_id=None)
-                if sub.get("status") == "authorization_revoked":
-                    self.db.reward_tokens_lost(row["discord_id"])
+            if srow:
+                self.db.songreward_set(srow["discord_id"], sub_id=None)
+            owner = (row or srow)["discord_id"] if (row or srow) else None
+            if owner and sub.get("status") == "authorization_revoked":
+                self.db.reward_tokens_lost(owner)
             return 204, ""
         if kind == "notification":
             asyncio.create_task(self.redeemed(msg.get("event", {})))
@@ -358,7 +491,11 @@ class Rewards:
 
     # ---------------- a viewer redeemed ----------------
     async def redeemed(self, ev: dict):
-        row = self.db.reward_by_reward_id((ev.get("reward") or {}).get("id"))
+        rid = (ev.get("reward") or {}).get("id")
+        srow = self.db.songreward_by_reward_id(rid)
+        if srow:
+            return await self.song_redeemed(srow, ev)
+        row = self.db.reward_by_reward_id(rid)
         if not row or row["twitch_id"] != ev.get("broadcaster_user_id"):
             return
         uid, user = row["discord_id"], ev.get("user_name") or ev.get("user_login") or "someone"
@@ -391,3 +528,35 @@ class Rewards:
             else:
                 await chat.say(link["twitch_login"], f"@{user} Your jumpscare couldn't play ({problem}), so your points were refunded.")
         log.info("#%s: %s redeemed %s", row["twitch_login"], user, what if ok else f"(refunded: {problem})")
+
+    async def song_redeemed(self, srow, ev: dict):
+        """A viewer spent points on a song: add it like !sr (without the cooldown and per-viewer limit), else refund."""
+        uid = srow["discord_id"]
+        row, link = self.db.reward_get(uid), self.db.twitch_get(uid)
+        if not row or row["twitch_id"] != ev.get("broadcaster_user_id"):
+            return
+        user = ev.get("user_name") or ev.get("user_login") or "someone"
+        text = (ev.get("user_input") or "").strip()[:300]
+        if not link or self.db.twitch_blocked(link):
+            reply, ok = None, False
+        else:
+            try:
+                reply = await self.bot.songs.request(link, user, str(ev.get("user_id") or ""), text, mod=False, sub=False, redeem=True)
+            except Exception:
+                log.exception("Song redeem failed for %s", uid)
+                reply = None
+            ok = bool(reply) and "🎶" in reply
+        try:
+            await self.helix(row, "PATCH", "/channel_points/custom_rewards/redemptions",
+                             {"broadcaster_id": row["twitch_id"], "reward_id": srow["reward_id"], "id": ev.get("id")},
+                             {"status": "FULFILLED" if ok else "CANCELED"})
+        except (RewardError, aiohttp.ClientError) as ex:
+            log.info("Couldn't update a song redemption for %s: %s", uid, ex)
+        chat = self.bot.twitch
+        if link and link["enabled"] and chat and link["twitch_login"] in chat.joined:
+            if ok:
+                await chat.say(link["twitch_login"], reply)
+            else:
+                why = reply.split(" ", 1)[1] if reply and reply.startswith("@") else "Song requests are off right now."
+                await chat.say(link["twitch_login"], f"@{user} {why} Your points were refunded.")
+        log.info("#%s: %s redeemed a song (%s)", link["twitch_login"] if link else uid, user, "added" if ok else "refunded")
