@@ -692,3 +692,5 @@ html{scroll-padding-top:86px}
 /* server pages: full width, two columns */
 .tw-col > .cards2{margin:0}
 .tw-col .cards2{grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}
+.known{margin:4px 0 14px;display:grid;gap:8px}
+.alts .known{margin-top:14px}

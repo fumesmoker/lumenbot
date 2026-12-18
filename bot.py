@@ -125,7 +125,7 @@ class LumenBot(commands.Bot):
             log.warning("Couldn't read the application owner; Twitch bot setup will be unavailable.")
         try:
             self.web_runner = await start_web(self, link_account=link_account, link_error=LinkError,
-                                                start_link_check=start_link_check, finish_link_check=finish_link_check,
+                                                start_link_check=start_link_check, finish_link_check=finish_link_check, link_known=link_known,
                                               current_rank=current_rank)
         except OSError as ex:
             log.error("Website couldn't start: %s", ex)
@@ -500,12 +500,25 @@ async def link_account(guild_id: int, user_id: int, game: str, riot_id: str, reg
     return await _save_link(guild_id, user_id, game, name, tag, region, puuid)
 
 
+async def link_known(guild_id: int, user_id: int, game: str, puuid: str) -> dict:
+    """Link an account this person already linked in another server, in one click."""
+    row = next((r for r in bot.db.known_accounts(user_id, game) if r["puuid"] == puuid), None)
+    if not row:
+        raise LinkError("That account isn't linked to you in any other server.")
+    if bot.db.get_account(guild_id, user_id, game, pick=puuid):
+        raise LinkError(f"{row['riot_name']}#{row['riot_tag']} is already linked to you in this server.")
+    _check_limit(guild_id, user_id, game, puuid)
+    return await _save_link(guild_id, user_id, game, row["riot_name"], row["riot_tag"], row["region"], puuid)
+
+
 async def start_link_check(guild_id: int, user_id: int, riot_id: str, region: str | None) -> dict:
     """Step 1 of a League link: pick 3 free starter icons the account isn't using and remember them for 15 minutes."""
     name, tag, region, puuid = await _resolve("lol", riot_id, region)
     if bot.db.get_account(guild_id, user_id, "lol", pick=puuid):
         raise LinkError(f"{name}#{tag} is already linked to you in this server.")
     _check_limit(guild_id, user_id, "lol", puuid)
+    if bot.db.owns_account(user_id, "lol", puuid):    # already proven in another server: no need to check again
+        return dict(await _save_link(guild_id, user_id, "lol", name, tag, region, puuid), linked=True)
     try:
         current = await bot.lol.profile_icon(puuid, region)
     except ApiError as ex:
@@ -602,6 +615,8 @@ async def _link_lol(inter: discord.Interaction, riot_id: str, region: str):
         c = await start_link_check(inter.guild_id, inter.user.id, riot_id, region)
     except LinkError as ex:
         return await inter.followup.send(embed=notice(f"❌ {ex}"))
+    if c.get("linked"):                        # verified in another server already
+        return await inter.followup.send(embed=link_done_embed(c))
     await inter.followup.send(embeds=icon_check_embeds(c), view=IconCheckView(inter.guild_id, inter.user.id))
 
 

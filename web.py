@@ -41,8 +41,9 @@ def redirect(url: str) -> web.Response:
 
 
 class Web:
-    def __init__(self, bot, *, link_account, link_error, current_rank, start_link_check=None, finish_link_check=None):
+    def __init__(self, bot, *, link_account, link_error, current_rank, start_link_check=None, finish_link_check=None, link_known=None):
         self.bot = bot
+        self.link_known = link_known
         self.db = bot.db
         self.link_account = link_account
         self.start_link_check = start_link_check
@@ -1083,13 +1084,16 @@ class Web:
         s = self.require_session(request)
         g, live = self.guild_for(s, request.match_info["gid"])
         gid, uid = int(g["id"]), s["discord_id"]
-        accounts, linked = {}, {}
+        accounts, linked, known = {}, {}, {}
         for game in ("lol", "val"):
             acc = self.db.get_account(gid, uid, game)
             accounts[game] = self._account_view(game, acc) if acc else None
             linked[game] = [{"name": r["riot_name"], "tag": r["riot_tag"], "region": r["region"], "puuid": r["puuid"],
                              "main": bool(r["main"]), "rank": self.current_rank(game, r["puuid"]) or "Unranked"}
                             for r in self.db.game_accounts(gid, uid, game)]
+            here = {a["puuid"] for a in linked[game]}
+            known[game] = [{"name": r["riot_name"], "tag": r["riot_tag"], "region": r["region"], "puuid": r["puuid"]}
+                           for r in self.db.known_accounts(uid, game) if r["puuid"] not in here]
         channel_id = self.db.get_channel(gid)
         ch = live.get_channel(channel_id) if channel_id else None
         data = {
@@ -1098,6 +1102,7 @@ class Web:
             "channel": {"id": str(ch.id), "name": ch.name} if ch else None,
             "accounts": accounts,
             "linked": linked,
+            "known": known,
             "max_accounts": self.db.MAX_ACCOUNTS,
             "leaderboard": {game: self._leaderboard(gid, game, uid) for game in ("lol", "val")},
             "featured": str(self.db.get_featured(gid)) if self.db.get_featured(gid) else None,
@@ -1133,9 +1138,14 @@ class Web:
         if game not in ("lol", "val"):
             return web.json_response({"error": "Unknown game."}, status=400)
         try:
+            if body.get("puuid") and self.link_known:   # one click: an account already linked in another server
+                r = await self.link_known(int(g["id"]), uid, game, str(body["puuid"])[:100])
+                return web.json_response({"ok": True, "imported": r["imported"], "reused": True})
             if game == "lol":                    # League: the profile-icon check comes first
                 v = await self.start_link_check(int(g["id"]), uid, str(body.get("riot_id", ""))[:40],
                                                 body.get("region") or None)
+                if v.get("linked"):              # already verified in another server
+                    return web.json_response({"ok": True, "imported": v["imported"], "reused": True})
                 return web.json_response({"ok": True, "verify": v})
             r = await self.link_account(int(g["id"]), uid, game, str(body.get("riot_id", ""))[:40],
                                         body.get("region") or None)

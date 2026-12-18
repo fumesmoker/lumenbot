@@ -108,6 +108,16 @@ function bindVerify(panel) {
   panel.querySelector('[data-vcancel]').addEventListener('click', () => openGuild(state.guild));
 }
 
+// Accounts this person already linked (and proved) in another server: link here in one click.
+function knownAccounts(game) {
+  const list = (state.data.known || {})[game] || [];
+  const full = ((state.data.linked || {})[game] || []).length >= (state.data.max_accounts || 5);
+  if (!list.length || full) return '';
+  return `<div class="known"><div class="alts-h">From your other servers</div>${list.map((a) => `<div class="alt">
+      <div><b>${esc(a.name)}</b><span class="muted">#${esc(a.tag)} · ${esc(a.region.toUpperCase())} · already verified</span></div>
+      <div class="alt-act"><button class="btn btn-gold btn-sm" data-known="${game}" data-puuid="${esc(a.puuid)}">Link here</button></div></div>`).join('')}</div>`;
+}
+
 function otherAccounts(game) {
   const all = (state.data.linked || {})[game] || [];
   const others = all.filter((a) => !a.main);
@@ -115,7 +125,7 @@ function otherAccounts(game) {
       <div class="alt-act"><button class="btn btn-ghost btn-sm" data-main="${game}" data-puuid="${esc(a.puuid)}">⭐ Make main</button>
       <button class="iconbtn" title="Unlink" aria-label="Unlink ${esc(a.name)}" data-unlink="${game}" data-puuid="${esc(a.puuid)}">✕</button></div></div>`).join('');
   const full = all.length >= (state.data.max_accounts || 5);
-  return `<div class="alts">${others.length ? `<div class="alts-h">Other accounts</div>${rows}` : ''}
+  return `<div class="alts">${others.length ? `<div class="alts-h">Other accounts</div>${rows}` : ''}${knownAccounts(game)}
     ${full ? `<p class="muted" style="font-size:13px;margin:10px 0 0">You’ve linked the maximum of ${state.data.max_accounts} accounts.</p>`
       : `<details class="addalt"><summary>＋ Link another account</summary>${linkForm(game, 'Add account')}</details>`}</div>`;
 }
@@ -126,7 +136,7 @@ function accountCard(game, acc) {
   if (!acc) {
     return `<div class="card"><div class="head"><h3>${tag}${title}</h3></div>
       <p class="empty-hint">Link your account to start tracking games, LP and stats in this server.</p>
-      ${linkForm(game, 'Link account')}</div>`;
+      ${knownAccounts(game)}${linkForm(game, 'Link account')}</div>`;
   }
   const main = ((state.data.linked || {})[game] || []).find((a) => a.main);
   const several = ((state.data.linked || {})[game] || []).length > 1;
@@ -291,9 +301,16 @@ function bind() {
         bindVerify(panel);
         return;
       }
-      toast(`Linked! Imported ${r.imported} recent games.`);
+      toast(r.reused ? `Linked (already verified in another server). Imported ${r.imported} recent games.` : `Linked! Imported ${r.imported} recent games.`);
       await openGuild(state.guild);
     } catch (err) { toast(err.message, false); btn.disabled = false; btn.textContent = f.closest('.addalt') ? 'Add account' : 'Link account'; }
+  }));
+  document.querySelectorAll('[data-known]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true; b.textContent = 'Linking…';
+    try {
+      const r = await api(`/api/guild/${state.guild}/link`, { game: b.dataset.known, puuid: b.dataset.puuid });
+      toast(`Linked! Imported ${r.imported} recent games.`); await openGuild(state.guild);
+    } catch (err) { toast(err.message, false); b.disabled = false; b.textContent = 'Link here'; }
   }));
   document.querySelectorAll('[data-unlink]').forEach((b) => b.addEventListener('click', async () => {
     const game = b.dataset.unlink, puuid = b.dataset.puuid || null;

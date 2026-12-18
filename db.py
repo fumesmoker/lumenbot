@@ -339,6 +339,17 @@ class DB:
         self.conn.commit()
         return old is None
 
+    def known_accounts(self, discord_id, game) -> list:
+        """Every distinct account this person has linked in any server (newest name first): already proven to be theirs."""
+        return self.conn.execute(
+            "SELECT riot_name, riot_tag, region, puuid FROM accounts a WHERE discord_id=? AND game=? AND linked_at="
+            "(SELECT MAX(linked_at) FROM accounts b WHERE b.discord_id=a.discord_id AND b.game=a.game AND b.puuid=a.puuid) "
+            "GROUP BY puuid ORDER BY MAX(linked_at) DESC", (discord_id, game)).fetchall()
+
+    def owns_account(self, discord_id, game, puuid) -> bool:
+        return self.conn.execute("SELECT 1 FROM accounts WHERE discord_id=? AND game=? AND puuid=? LIMIT 1",
+                                 (discord_id, game, puuid)).fetchone() is not None
+
     # ----- profile-icon check before a LoL link -----
     LINK_CHECK_TTL = 15 * 60
 
