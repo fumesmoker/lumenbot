@@ -373,3 +373,72 @@ if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
     c.style.setProperty('--y', (e.clientY - r.top) + 'px');
   }, { passive: true });
 }
+
+// Collapsible sections: every card with a heading, and the big blocks inside them, fold away when their
+// heading is clicked. What's folded is remembered in this browser.
+window.lbCollapse = (() => {
+  const KEY = 'lb-collapsed';
+  let shut;
+  try { shut = new Set(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch { shut = new Set(); }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify([...shut].slice(-200))); } catch { /* private mode */ } };
+  // [container, its heading, the part of the heading that gets the arrow]
+  const BLOCKS = [
+    ['.rw-box', ':scope > .rw-head', ':scope > b'],
+    ['.lib-box', ':scope > .rw-head', ':scope > b'],
+    ['.pads-wrap', ':scope > .alts-h', null],
+    ['.obs-setup', ':scope > label.l', null],
+    ['.sr-sp', ':scope > .sr-sp-h', ':scope > b'],
+  ];
+  const label = (t) => {
+    const c = t.cloneNode(true);
+    c.querySelectorAll('.badge, .obs-state, button, .coll-btn').forEach((x) => x.remove());
+    return c.textContent.replace(/[\d/·•]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  };
+  const set = (box, closed, remember) => {
+    box.classList.toggle('is-closed', closed);
+    const b = box.querySelector(':scope > .coll-h .coll-btn, :scope > .head .coll-btn');
+    if (b) { b.setAttribute('aria-expanded', String(!closed)); b.title = closed ? 'Show' : 'Hide'; }
+    if (remember) { closed ? shut.add(box.dataset.coll) : shut.delete(box.dataset.coll); save(); }
+  };
+  const wire = (box, head, target, kind) => {
+    if (box.dataset.coll || !head || !target) return;
+    const area = box.closest('.tw-cols, .tw-top') ? 'tw' : 'g';
+    box.dataset.coll = `${area}:${kind}:${box.id || label(target)}`;
+    head.classList.add('coll-h');
+    target.classList.add('coll-t');
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'coll-btn'; btn.textContent = '▾';
+    target.prepend(btn);
+    target.addEventListener('click', (e) => {
+      if (e.target.closest('a, input, select, textarea, label.sect-sw, button:not(.coll-btn)')) return;
+      e.preventDefault();
+      set(box, !box.classList.contains('is-closed'), true);
+    });
+    set(box, shut.has(box.dataset.coll), false);
+  };
+  const apply = (root = document) => {
+    root.querySelectorAll('.main .card').forEach((c) => {
+      const head = c.querySelector(':scope > .head');
+      wire(c, head, head && head.querySelector(':scope > h3'), 'card');
+    });
+    for (const [sel, h, t] of BLOCKS) {
+      root.querySelectorAll(sel).forEach((box) => {
+        const head = box.querySelector(h);
+        wire(box, head, head && (t ? head.querySelector(t) : head), 'blk');
+      });
+    }
+  };
+  // Open a section (and anything folded around it), e.g. when a jump button points at it.
+  const open = (el) => {
+    for (let n = el; n; n = n.parentElement?.closest('[data-coll]')) {
+      if (n.classList?.contains('is-closed')) set(n, false, true);
+    }
+  };
+  let queued = false;
+  new MutationObserver(() => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; apply(); });
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  return { apply, open };
+})();

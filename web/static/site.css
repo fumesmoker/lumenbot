@@ -694,3 +694,17 @@ html{scroll-padding-top:86px}
 .tw-col .cards2{grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}
 .known{margin:4px 0 14px;display:grid;gap:8px}
 .alts .known{margin-top:14px}
+
+/* Collapsible sections */
+.coll-t{cursor:pointer;user-select:none}
+.coll-btn{display:inline-grid;place-items:center;width:22px;height:22px;margin-right:8px;padding:0;border:1px solid var(--line);border-radius:7px;
+  background:rgba(255,255,255,.03);color:var(--faint);font-size:12px;line-height:1;cursor:pointer;vertical-align:2px;transition:transform .18s,color .15s,border-color .15s}
+.coll-btn,body.hub .coll-btn{-webkit-text-fill-color:currentColor;-webkit-background-clip:border-box;background-clip:border-box;color:#a8a8a8;background-color:rgba(255,255,255,.05)}
+.coll-t:hover .coll-btn{color:#fff;-webkit-text-fill-color:#fff;border-color:rgba(255,255,255,.3)}
+.is-closed > .coll-h .coll-btn,.card.is-closed > .head .coll-btn{transform:rotate(-90deg)}
+.card.is-closed > :not(.head){display:none!important}
+.card.is-closed > .head,body.hub .card.is-closed > .head,body.hub .tw-col .card.is-closed > .head{margin-bottom:0;padding-bottom:0;border-bottom:0}
+.is-closed:not(.card) > :not(.coll-h){display:none!important}
+.is-closed:not(.card) > .coll-h{margin-bottom:0}
+.alts-h.coll-h .coll-btn,label.l.coll-h .coll-btn{width:18px;height:18px;font-size:10px;margin-right:6px;vertical-align:0}
+@media (prefers-reduced-motion: reduce){.coll-btn{transition:none}}

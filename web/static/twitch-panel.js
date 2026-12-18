@@ -478,11 +478,13 @@ async function twDo(body, okText) {
 }
 
 function bindTwitch() {
+  if (window.lbCollapse) lbCollapse.apply();
   balanceCols();
   document.querySelectorAll('[data-jump]').forEach((b) => {
     const el = document.getElementById(b.dataset.jump);
     if (!el) { b.remove(); return; }
     b.addEventListener('click', () => {
+      if (window.lbCollapse) lbCollapse.open(el);
       el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
       el.classList.remove('tw-flash'); void el.offsetWidth; el.classList.add('tw-flash');
     });
