@@ -677,3 +677,15 @@ body.hub .tw-col .iconbtn:hover{color:#f2f2f2;border-color:#353535;background:rg
 body.hub .tw-col .in{font-size:13.5px;border-radius:10px}
 body.hub .tw-col textarea.in{min-height:70px;resize:vertical}
 body.hub .tw-col label.l{font-size:12px;color:#8b8b8b}
+/* jump buttons in the channel header */
+html{scroll-padding-top:86px}
+.page-head .tw-jump{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.tw-jb{display:inline-flex;align-items:center;gap:7px;padding:8px 13px;border-radius:999px;font:600 13px Inter,sans-serif;color:#c6c6c6;cursor:pointer;
+  background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.015)),#0b0b0b;border:1px solid #262626;transition:color .15s,border-color .15s,background .15s,transform .15s}
+.tw-jb span{font-size:13px}
+.tw-jb:hover{color:#f2f2f2;border-color:#353535;background:linear-gradient(180deg,rgba(255,255,255,.1),rgba(255,255,255,.03)),#0b0b0b;transform:translateY(-1px)}
+.tw-jb:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(255,255,255,.2)}
+@keyframes twflash{0%{box-shadow:0 0 0 2px rgba(255,255,255,.35)}100%{box-shadow:0 0 0 2px rgba(255,255,255,0)}}
+.tw-flash{animation:twflash 1.4s ease-out}
+@media (max-width:1100px){.page-head:has(.tw-jump){flex-wrap:wrap}.page-head .tw-jump{margin-left:0;justify-content:flex-start;width:100%}}
+@media (prefers-reduced-motion:reduce){.tw-flash{animation:none}.tw-jb:hover{transform:none}}

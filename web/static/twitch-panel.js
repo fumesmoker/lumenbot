@@ -106,7 +106,7 @@ function rewardBox() {
       <p class="muted rw-p">Viewers can redeem <b>${esc(r.title)}</b> for ${r.cost.toLocaleString()} points. Only the streamer can change it.</p></div>` : '';
   }
   if (!r || !r.allowed) {
-    return `<div class="rw-box">${head()}
+    return `<div class="rw-box" id="tw-redeem">${head()}
       <p class="muted rw-p">${r ? 'LumenBot lost permission to run your redeem (it was removed on Twitch). Allow it again to keep it working.'
         : 'Let viewers spend channel points on a jumpscare. LumenBot makes a <b>PlaySound (number)</b> reward on your channel, plays the sound in OBS, and refunds the points if it can’t play (for example, when OBS is closed). Needs Twitch Affiliate or Partner.'}</p>
       <a class="btn btn-gold btn-sm" href="/twitch/rewards">${r ? 'Allow again on Twitch' : 'Create the redeem'}</a></div>`;
@@ -115,7 +115,7 @@ function rewardBox() {
   const pill = r.made ? (r.enabled ? (r.listening ? '<span class="obs-state on">● Live on your channel</span>' : '<span class="obs-state">○ Connecting to Twitch…</span>')
     : '<span class="obs-state">○ Paused</span>') : '<span class="obs-state">○ Not created</span>';
   const cd = (c) => c === 0 ? 'No cooldown' : c < 60 ? `${c} s` : c < 3600 ? `${c / 60} min` : '1 h';
-  return `<div class="rw-box">${head(pill)}
+  return `<div class="rw-box" id="tw-redeem">${head(pill)}
     ${r.error && !r.made ? `<p class="rw-err">${esc(r.error)}</p>` : ''}
     <form class="twform" id="rewardform">
       <div class="twform-row">
@@ -212,7 +212,7 @@ function songsCard() {
         <li>It shows the video with a now-playing card. Change the size and card below. The link shares its secret with your sounds overlay, so “Make a new link” above replaces both.</li>
       </ol></div>` : '';
   const ck = (name, on, label) => `<label class="rw-check"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}> ${label}</label>`;
-  return `<div class="${sectCls('songs')}"><div class="head"><h3>🎶 Song requests <span class="badge">${d.queue.length} queued</span></h3><div class="head-r">${songPill()}${sectSwitch('songs')}</div></div>${sectNote('songs')}
+  return `<div class="${sectCls('songs')}" id="tw-songs"><div class="head"><h3>🎶 Song requests <span class="badge">${d.queue.length} queued</span></h3><div class="head-r">${songPill()}${sectSwitch('songs')}</div></div>${sectNote('songs')}
     <p class="muted" style="margin:-8px 0 16px;font-size:14px">Viewers type <code>!sr</code> with a YouTube, SoundCloud or Spotify link (or a song name once Spotify is connected). Also <code>!song</code>, <code>!queue</code>, <code>!wrongsong</code> and <code>!voteskip</code>, and mods can <code>!skip</code>. Songs over the length limit, live streams and 30-second previews are skipped as they start.
       Playing copyrighted music on Twitch can get VODs muted or draw DMCA strikes.</p>
     ${setup}
@@ -349,11 +349,11 @@ function soundCard() {
       <button class="pad-play" data-soundplay="${x.n}" ${s.obs ? '' : 'disabled'} title="Play on stream"><span class="pad-n">${x.n}</span><span class="pad-name">${esc(x.name)}</span><span class="pad-len">${x.seconds ? x.seconds + ' s' : ''}</span></button>
       <button class="iconbtn pad-hear" data-soundhear="${x.n}" title="Preview here (only you hear it)" aria-label="Preview ${esc(x.name)}">🎧</button></div>`).join('')}</div>
     <p class="muted" style="font-size:12.5px;margin:10px 0 0">Click a sound to play it on stream${s.obs ? '' : ' (once OBS is connected)'}. 🎧 plays it only in your browser. In chat: <code>!playsound 7</code>.</p>` : '';
-  return `<div class="${sectCls('sounds')}"><div class="head"><h3>🔊 Jumpscare sounds <span class="badge">${s.count} sound${s.count === 1 ? '' : 's'}</span></h3><div class="head-r">${status}${sectSwitch('sounds')}</div></div>${sectNote('sounds')}
+  return `<div class="${sectCls('sounds')}" id="tw-sounds"><div class="head"><h3>🔊 Jumpscare sounds <span class="badge">${s.count} sound${s.count === 1 ? '' : 's'}</span></h3><div class="head-r">${status}${sectSwitch('sounds')}</div></div>${sectNote('sounds')}
     <p class="muted" style="margin:-8px 0 16px;font-size:14px">When someone types <code>!playsound</code> in ${mod ? 'chat' : 'your chat'}, a random sound plays on stream through ${mod ? 'the streamer’s' : 'your'} OBS, with a little pop-up saying who did it.
       <code>!playsound 3</code> plays sound #3. Sounds only play while the overlay is open in OBS.</p>
     ${setup}${form}${libraryBox()}${rewardBox()}
-    ${pads ? `<div class="pads-wrap"><div class="alts-h">Soundboard</div>${pads}</div>` : ''}</div>`;
+    ${pads ? `<div class="pads-wrap" id="tw-board"><div class="alts-h">Soundboard</div>${pads}</div>` : ''}</div>`;
 }
 
 function timerForm() {
@@ -394,7 +394,10 @@ function renderTwitch() {
   $('#main').innerHTML = `
     <div class="page-head"><div class="gi tw-head">${twIcon}</div><div>
       <h1>#${esc(d.channel)} ${status}${d.role === 'mod' ? ' <span class="pill">🛡️ Mod</span>' : ''}</h1>
-      <p>Bot account ${esc(d.bot_login || 'LumenBot')}${d.account ? ' · League account ' + esc(d.account) : ''}${d.role === 'mod' ? ' · You’re editing as a moderator' : ' · <a href="/twitch">Channel settings</a>'}</p></div></div>
+      <p>Bot account ${esc(d.bot_login || 'LumenBot')}${d.account ? ' · League account ' + esc(d.account) : ''}${d.role === 'mod' ? ' · You’re editing as a moderator' : ' · <a href="/twitch">Channel settings</a>'}</p></div>
+      <nav class="tw-jump" aria-label="Jump to section">${[['commands', '💬', 'Commands'], ['timers', '⏱', 'Timers'], ['builtins', '⚙️', 'Built-ins'],
+        ['sounds', '🔊', 'Sounds'], ['board', '🎛️', 'Soundboard'], ['redeem', '🎁', 'Redeem'], ['songs', '🎶', 'Songs']]
+        .map(([k, i, l]) => `<button type="button" class="tw-jb" data-jump="tw-${k}"><span>${i}</span>${l}</button>`).join('')}</nav></div>
     <div class="tw-top">
     ${d.role === 'owner' ? `<div class="card twmods"><div><b>🛡️ Let my Twitch mods manage LumenBot</b><p class="muted">Your mods sign in on this dashboard, verify with Twitch, and can edit commands, timers, built-ins and sound settings for your channel. They can’t disconnect the bot or change your League account. They can’t see your OBS overlay link.</p></div>
       <label class="switch"><input type="checkbox" id="modsmanage" ${d.mods_manage ? 'checked' : ''}><i></i></label></div>` : ''}
@@ -404,15 +407,15 @@ function renderTwitch() {
     </div>
 
     <div class="tw-cols"><div class="tw-col">
-    <div class="${sectCls('commands')}"><div class="head"><h3>💬 Custom commands <span class="badge">${d.commands.length}/${L.commands}</span></h3>${sectSwitch('commands')}</div>${sectNote('commands')}
+    <div class="${sectCls('commands')}" id="tw-commands"><div class="head"><h3>💬 Custom commands <span class="badge">${d.commands.length}/${L.commands}</span></h3>${sectSwitch('commands')}</div>${sectNote('commands')}
       <p class="muted" style="margin:-8px 0 16px;font-size:14px">You and your mods can also type <code>!addcom !name reply</code>, <code>!editcom</code> and <code>!delcom</code> in chat. Commands made there show up here too.</p>
       <div class="twlist">${cmds}</div>${cmdForm()}</div>
 
-    <div class="${sectCls('timers')}"><div class="head"><h3>⏱ Timed messages <span class="badge">${d.timers.length}/${L.timers}</span></h3>${sectSwitch('timers')}</div>${sectNote('timers')}
+    <div class="${sectCls('timers')}" id="tw-timers"><div class="head"><h3>⏱ Timed messages <span class="badge">${d.timers.length}/${L.timers}</span></h3>${sectSwitch('timers')}</div>${sectNote('timers')}
       <p class="muted" style="margin:-8px 0 16px;font-size:14px">Posted on a schedule while LumenBot is in your chat. A timer waits until chat has been active, so the bot never talks to an empty room. You and your mods can also use <code>!addtimer 15 message</code>, <code>!timers</code> and <code>!deltimer 2</code> in chat.</p>
       <div class="twlist">${timers}</div>${timerForm()}</div>
 
-    <div class="${sectCls('builtins')}"><div class="head"><h3>⚙️ Built-in commands</h3>${sectSwitch('builtins')}</div>${sectNote('builtins')}
+    <div class="${sectCls('builtins')}" id="tw-builtins"><div class="head"><h3>⚙️ Built-in commands</h3>${sectSwitch('builtins')}</div>${sectNote('builtins')}
       <p class="muted" style="margin:-8px 0 16px;font-size:14px">Switch off any LumenBot command you don’t want in your chat. Changes apply straight away.</p>
       <div class="builtins">${d.builtins.map((b) => `<label class="bi ${b.on ? 'on' : ''}"><input type="checkbox" data-builtin="${b.key}" ${b.on ? 'checked' : ''}>
         <span class="bi-top"><code>!${esc(b.key)}</code><i class="bi-sw"></i></span><span class="bi-d">${esc(b.desc)}</span></label>`).join('')}</div></div>
@@ -430,6 +433,14 @@ async function twDo(body, okText) {
 }
 
 function bindTwitch() {
+  document.querySelectorAll('[data-jump]').forEach((b) => {
+    const el = document.getElementById(b.dataset.jump);
+    if (!el) { b.remove(); return; }
+    b.addEventListener('click', () => {
+      el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+      el.classList.remove('tw-flash'); void el.offsetWidth; el.classList.add('tw-flash');
+    });
+  });
   const counts = () => document.querySelectorAll('[data-count]').forEach((c) => {
     const el = document.getElementById(c.dataset.count); c.textContent = `${el.value.length}/${tw.data.limits.message}`;
   });
