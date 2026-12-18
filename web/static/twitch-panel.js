@@ -76,6 +76,19 @@ function cmdForm() {
   </form>`;
 }
 
+const SECTION_OFF = {
+  commands: 'Custom commands are off: LumenBot ignores them, and !addcom, !editcom and !delcom, in chat.',
+  timers: 'Timed messages are off: nothing is posted on a schedule.',
+  sounds: 'Jumpscare sounds are off: !playsound is ignored, and channel-points redeems are refunded.',
+  builtins: 'Built-in commands are off: LumenBot ignores !rank, !lastgame and the rest (sounds, custom commands and timers follow their own switches).',
+};
+const secOn = (key) => !tw.data.sections || tw.data.sections[key] !== false;
+function sectSwitch(key) {
+  return `<label class="switch sect-sw" title="Switch this whole section on or off"><input type="checkbox" data-section="${key}" ${secOn(key) ? 'checked' : ''}><i></i></label>`;
+}
+const sectNote = (key) => secOn(key) ? '' : `<p class="sect-note">⏸ ${SECTION_OFF[key]}</p>`;
+const sectCls = (key) => secOn(key) ? 'card' : 'card sect-off';
+
 const SOUND_CD = [10, 30, 60, 120, 300, 600, 1800, 3600];
 const cdLabel = (s) => s < 60 ? `${s} s` : s < 3600 ? `${s / 60} min` : '1 h';
 
@@ -121,6 +134,37 @@ function rewardBox() {
     </form></div>`;
 }
 
+function libraryBox() {
+  const L = tw.data.sound.library;
+  if (!L) return '';
+  const on = L.defaults.filter((d) => d.on).length;
+  const sec = (x) => x ? `${x} s` : '';
+  const defs = L.defaults.map((d) => `<div class="libchip ${d.on ? 'on' : ''}">
+      <label><input type="checkbox" data-deffile="${esc(d.file)}" ${d.on ? 'checked' : ''}><span class="lib-name">${esc(d.name)}</span><small>${sec(d.seconds)}</small></label>
+      <button type="button" class="iconbtn" data-hearq="d=${d.d}" title="Preview here (only you hear it)" aria-label="Preview ${esc(d.name)}">🎧</button></div>`).join('');
+  const own = L.own.length ? L.own.map((u) => `<div class="twrow">
+      <div class="twrow-main"><b class="lib-own">${esc(u.name)}</b><span class="twmeta">${sec(u.seconds)}</span></div>
+      <div class="twrow-act"><button class="iconbtn" data-hearq="u=${u.id}" title="Preview here">🎧</button>
+        <button class="iconbtn" data-usrename="${u.id}" title="Rename">✎</button><button class="iconbtn del" data-usdel="${u.id}" title="Delete">🗑</button></div></div>`).join('')
+    : '<p class="empty-hint">No sounds of your own yet. Upload one below.</p>';
+  return `<div class="lib-box">
+    <div class="rw-head"><b>🎵 Sound library</b><span class="obs-state">${on + L.own.length} in use</span></div>
+    <p class="muted rw-p">Choose which default sounds ${tw.data.role === 'mod' ? 'this channel uses' : 'you want'} and add your own. The soundboard below, chat and the redeem all use this list.</p>
+    <div class="alts-h">Default sounds · ${on}/${L.defaults.length} on <button class="linkbtn lib-all" type="button" data-defall="1">All on</button> <button class="linkbtn lib-all" type="button" data-defall="0">All off</button></div>
+    <div class="libgrid">${defs}</div>
+    <div class="alts-h" style="margin-top:16px">${tw.data.role === 'mod' ? 'Channel’s' : 'Your'} sounds · ${L.own.length}/${L.max_own}</div>
+    <div class="twlist">${own}</div>
+    ${L.own.length < L.max_own ? `<form class="twform lib-up" id="upform">
+      <div class="twform-row">
+        <div class="twf-name"><label class="l">Sound file</label><input class="in" type="file" name="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac" required></div>
+        <div class="twf-name"><label class="l">Name <span class="muted">(optional)</span></label><input class="in" name="name" maxlength="40" placeholder="vine boom"></div>
+        <div><button class="btn btn-gold btn-sm" type="submit">Upload</button></div>
+      </div>
+      <p class="muted rw-p" style="margin-top:8px">mp3, wav, ogg, m4a or flac · up to 3 MB · cut at 15 s · volume levelled automatically. Sounds that are already on the server aren’t uploaded twice. Only upload sounds you’re allowed to use.</p>
+    </form>` : ''}
+  </div>`;
+}
+
 function soundCard() {
   const s = tw.data.sound;
   if (!s) return '';
@@ -146,7 +190,6 @@ function soundCard() {
       <div class="twform-row">
         <div class="twf-name"><label class="l">Who can use !playsound</label><select class="in" name="who">${opts(Object.entries(s.who_options), s.who)}</select></div>
         <div class="twf-cd"><label class="l">Cooldown</label><select class="in" name="cooldown">${opts(SOUND_CD.map((c) => [c, cdLabel(c)]), s.cooldown)}</select></div>
-        <div><label class="l">On</label><label class="switch" style="margin-top:10px"><input type="checkbox" name="enabled" ${s.enabled ? 'checked' : ''}><i></i></label></div>
       </div>
       <div class="twform-actions"><button class="btn btn-gold btn-sm" type="submit">Save</button>
         <button class="btn btn-ghost btn-sm" type="button" id="soundtest" ${s.obs ? '' : 'disabled'}>🔊 Test sound</button>
@@ -156,10 +199,10 @@ function soundCard() {
       <button class="pad-play" data-soundplay="${x.n}" ${s.obs ? '' : 'disabled'} title="Play on stream"><span class="pad-n">${x.n}</span><span class="pad-name">${esc(x.name)}</span><span class="pad-len">${x.seconds ? x.seconds + ' s' : ''}</span></button>
       <button class="iconbtn pad-hear" data-soundhear="${x.n}" title="Preview here (only you hear it)" aria-label="Preview ${esc(x.name)}">🎧</button></div>`).join('')}</div>
     <p class="muted" style="font-size:12.5px;margin:10px 0 0">Click a sound to play it on stream${s.obs ? '' : ' (once OBS is connected)'}. 🎧 plays it only in your browser. In chat: <code>!playsound 7</code>.</p>` : '';
-  return `<div class="card"><div class="head"><h3>🔊 Jumpscare sounds <span class="badge">${s.count} sound${s.count === 1 ? '' : 's'}</span></h3>${status}</div>
+  return `<div class="${sectCls('sounds')}"><div class="head"><h3>🔊 Jumpscare sounds <span class="badge">${s.count} sound${s.count === 1 ? '' : 's'}</span></h3><div class="head-r">${status}${sectSwitch('sounds')}</div></div>${sectNote('sounds')}
     <p class="muted" style="margin:-8px 0 16px;font-size:14px">When someone types <code>!playsound</code> in ${mod ? 'chat' : 'your chat'}, a random sound plays on stream through ${mod ? 'the streamer’s' : 'your'} OBS, with a little pop-up saying who did it.
       <code>!playsound 3</code> plays sound #3. Sounds only play while the overlay is open in OBS.</p>
-    ${setup}${form}${rewardBox()}
+    ${setup}${form}${libraryBox()}${rewardBox()}
     ${pads ? `<div class="pads-wrap"><div class="alts-h">Soundboard</div>${pads}</div>` : ''}</div>`;
 }
 
@@ -208,17 +251,17 @@ function renderTwitch() {
     <div class="card twsafe"><span class="shield">🛡️</span><div><b>Safe by default.</b> LumenBot won’t save or send slurs or hateful language, including disguised spellings.
       Everything the bot says is checked again before it’s posted, including viewer names and Riot IDs, which get masked with ***.</div></div>
 
-    <div class="card"><div class="head"><h3>💬 Custom commands <span class="badge">${d.commands.length}/${L.commands}</span></h3></div>
+    <div class="${sectCls('commands')}"><div class="head"><h3>💬 Custom commands <span class="badge">${d.commands.length}/${L.commands}</span></h3>${sectSwitch('commands')}</div>${sectNote('commands')}
       <p class="muted" style="margin:-8px 0 16px;font-size:14px">You and your mods can also type <code>!addcom !name reply</code>, <code>!editcom</code> and <code>!delcom</code> in chat. Commands made there show up here too.</p>
       <div class="twlist">${cmds}</div>${cmdForm()}</div>
 
-    <div class="card"><div class="head"><h3>⏱ Timed messages <span class="badge">${d.timers.length}/${L.timers}</span></h3></div>
+    <div class="${sectCls('timers')}"><div class="head"><h3>⏱ Timed messages <span class="badge">${d.timers.length}/${L.timers}</span></h3>${sectSwitch('timers')}</div>${sectNote('timers')}
       <p class="muted" style="margin:-8px 0 16px;font-size:14px">Posted on a schedule while LumenBot is in your chat. A timer waits until chat has been active, so the bot never talks to an empty room. You and your mods can also use <code>!addtimer 15 message</code>, <code>!timers</code> and <code>!deltimer 2</code> in chat.</p>
       <div class="twlist">${timers}</div>${timerForm()}</div>
 
     ${soundCard()}
 
-    <div class="card"><div class="head"><h3>⚙️ Built-in commands</h3></div>
+    <div class="${sectCls('builtins')}"><div class="head"><h3>⚙️ Built-in commands</h3>${sectSwitch('builtins')}</div>${sectNote('builtins')}
       <p class="muted" style="margin:-8px 0 16px;font-size:14px">Switch off any LumenBot command you don’t want in your chat. Changes apply straight away.</p>
       <div class="builtins">${d.builtins.map((b) => `<label class="bi ${b.on ? 'on' : ''}"><input type="checkbox" data-builtin="${b.key}" ${b.on ? 'checked' : ''}>
         <span class="bi-top"><code>!${esc(b.key)}</code><i class="bi-sw"></i></span><span class="bi-d">${esc(b.desc)}</span></label>`).join('')}</div></div>`;
@@ -260,7 +303,7 @@ function bindTwitch() {
   if (sf) {
     sf.addEventListener('submit', (e) => {
       e.preventDefault();
-      twDo({ action: 'sound_save', who: sf.who.value, cooldown: +sf.cooldown.value, enabled: sf.enabled.checked }, 'Sound settings saved.');
+      twDo({ action: 'sound_save', who: sf.who.value, cooldown: +sf.cooldown.value, enabled: secOn('sounds') }, 'Sound settings saved.');
     });
     $('#soundtest').addEventListener('click', async (e) => {
       const b = e.currentTarget; b.disabled = true;
@@ -273,6 +316,45 @@ function bindTwitch() {
       catch (err) { toast(err.message, false); }
     });
   }
+  document.querySelectorAll('[data-deffile]').forEach((i) => i.addEventListener('change', () =>
+    twDo({ action: 'sound_default', file: i.dataset.deffile, on: i.checked })));
+  document.querySelectorAll('[data-defall]').forEach((b) => b.addEventListener('click', () =>
+    twDo({ action: 'sound_default', all: true, on: b.dataset.defall === '1' }, b.dataset.defall === '1' ? 'All default sounds on.' : 'All default sounds off.')));
+  document.querySelectorAll('[data-hearq]').forEach((b) => b.addEventListener('click', () => {
+    if (tw.audio) tw.audio.pause();
+    tw.audio = new Audio('/api/twitch/sound-file?' + b.dataset.hearq + (tw.channel ? '&channel=' + encodeURIComponent(tw.channel) : ''));
+    tw.audio.volume = 0.5;
+    tw.audio.play().catch(() => toast('Couldn’t play that here.', false));
+  }));
+  document.querySelectorAll('[data-usrename]').forEach((b) => b.addEventListener('click', () => {
+    const u = tw.data.sound.library.own.find((x) => x.id === +b.dataset.usrename);
+    const name = u && prompt('New name for this sound:', u.name);
+    if (name && name.trim()) twDo({ action: 'usound_rename', id: u.id, name: name.trim() }, 'Renamed.');
+  }));
+  document.querySelectorAll('[data-usdel]').forEach((b) => b.addEventListener('click', () => {
+    const u = tw.data.sound.library.own.find((x) => x.id === +b.dataset.usdel);
+    if (u && confirm(`Delete “${u.name}”? Sound numbers after it move up by one.`)) twDo({ action: 'usound_delete', id: u.id }, 'Sound deleted.');
+  }));
+  const up = $('#upform');
+  if (up) up.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = up.elements, file = f.file.files[0], btn = up.querySelector('[type=submit]');
+    if (!file) return;
+    if (file.size > 3 * 1024 * 1024) { toast('That file is too big. Sounds can be up to 3 MB.', false); return; }
+    const fd = new FormData(); fd.append('name', f.name.value.trim()); fd.append('file', file);
+    btn.disabled = true; btn.textContent = 'Uploading…';
+    try {
+      const r = await fetch('/api/twitch/sound-upload' + twQ(), { method: 'POST', headers: { 'X-LumenBot': '1' }, body: fd });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'Upload failed.');
+      toast(j.message || `Added “${j.name}” as sound #${j.n}.`);
+      tw.data = await api('/api/twitch/custom' + twQ()); renderTwitch();
+    } catch (err) { toast(err.message, false); btn.disabled = false; btn.textContent = 'Upload'; }
+  });
+  document.querySelectorAll('[data-section]').forEach((i) => i.addEventListener('change', () => {
+    const names = { commands: 'Custom commands', timers: 'Timed messages', sounds: 'Jumpscare sounds', builtins: 'Built-in commands' };
+    twDo({ action: 'section', key: i.dataset.section, on: i.checked }, `${names[i.dataset.section]} switched ${i.checked ? 'on' : 'off'}.`);
+  }));
   const rf = $('#rewardform');
   if (rf) rf.addEventListener('submit', async (e) => {
     e.preventDefault(); const btn = rf.querySelector('[type=submit]'); btn.disabled = true;

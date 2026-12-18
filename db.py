@@ -148,6 +148,18 @@ CREATE TABLE IF NOT EXISTS twitch_sound (     -- !playsound: jumpscare sounds pl
     overlay_token TEXT                                 -- secret part of the OBS overlay link
 );
 
+CREATE TABLE IF NOT EXISTS twitch_user_sounds ( -- sounds a streamer (or their mod) uploaded for their channel
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    discord_id  INTEGER NOT NULL,
+    name        TEXT    NOT NULL,
+    file        TEXT    NOT NULL,                      -- stored once in sounds-user/, shared if two channels upload the same sound
+    src_hash    TEXT    NOT NULL,                      -- fingerprint of the file as it was uploaded
+    seconds     REAL    NOT NULL DEFAULT 0,
+    added_by    TEXT,
+    created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS twitch_user_sounds_owner ON twitch_user_sounds(discord_id);
+
 CREATE TABLE IF NOT EXISTS twitch_rewards (   -- channel-points redeem that plays a jumpscare sound
     discord_id    INTEGER PRIMARY KEY,
     twitch_id     TEXT    NOT NULL,
@@ -243,8 +255,12 @@ class DB:
         if "overlay_token" not in scols:  # added later: sounds play through an OBS browser source
             self.conn.execute("ALTER TABLE twitch_sound ADD COLUMN overlay_token TEXT")
         self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS twitch_sound_token ON twitch_sound(overlay_token)")
+        if "defaults_off" not in scols:  # added later: JSON list of default sounds the streamer switched off
+            self.conn.execute("ALTER TABLE twitch_sound ADD COLUMN defaults_off TEXT")
         if "mods_manage" not in tcols:  # added later: the streamer's Twitch mods may manage LumenBot on the dashboard
             self.conn.execute("ALTER TABLE twitch_links ADD COLUMN mods_manage INTEGER NOT NULL DEFAULT 1")
+        if "sections_off" not in tcols:  # added later: whole dashboard sections switched off (commands, timers, built-ins)
+            self.conn.execute("ALTER TABLE twitch_links ADD COLUMN sections_off TEXT")
         if "disabled_cmds" not in tcols:  # added later: JSON list of built-in commands switched off
             self.conn.execute("ALTER TABLE twitch_links ADD COLUMN disabled_cmds TEXT")
         if "modes" not in cols:  # added later: JSON {"lol": [...], "val": [...]}, NULL = defaults
@@ -752,6 +768,24 @@ class DB:
     def twitch_disabled(self, link) -> set[str]:
         return set(json.loads(link["disabled_cmds"] or "[]"))
 
+    SECTIONS = ("commands", "timers", "builtins")
+
+    def twitch_sections_off(self, link) -> set[str]:
+        return set(json.loads(link["sections_off"] or "[]")) if link and "sections_off" in link.keys() else set()
+
+    def twitch_set_section(self, discord_id, key, on: bool):
+        link = self.twitch_get(discord_id)
+        off = self.twitch_sections_off(link)
+        off.discard(key) if on else off.add(key)
+        self.conn.execute("UPDATE twitch_links SET sections_off=? WHERE discord_id=?",
+                          (json.dumps(sorted(off & set(self.SECTIONS))), discord_id))
+        self.conn.commit()
+
+    def sound_set_enabled(self, discord_id, on: bool):
+        self.conn.execute("INSERT INTO twitch_sound (discord_id, enabled) VALUES (?,?) "
+                          "ON CONFLICT(discord_id) DO UPDATE SET enabled=excluded.enabled", (discord_id, int(on)))
+        self.conn.commit()
+
     def twitch_set_disabled(self, discord_id, keys):
         self.conn.execute("UPDATE twitch_links SET disabled_cmds=? WHERE discord_id=?",
                           (json.dumps(sorted(set(keys))), discord_id))
@@ -876,6 +910,45 @@ class DB:
     def sound_played(self, discord_id, when):
         self.conn.execute("UPDATE twitch_sound SET last_played=? WHERE discord_id=?", (int(when), discord_id))
         self.conn.commit()
+
+    # ----- the channel's own sound list -----
+    def sound_defaults_off(self, discord_id, names):
+        self.conn.execute(
+            "INSERT INTO twitch_sound (discord_id, defaults_off) VALUES (?,?) "
+            "ON CONFLICT(discord_id) DO UPDATE SET defaults_off=excluded.defaults_off",
+            (discord_id, json.dumps(sorted(set(names)))))
+        self.conn.commit()
+
+    def user_sounds(self, discord_id):
+        return self.conn.execute("SELECT * FROM twitch_user_sounds WHERE discord_id=? ORDER BY id", (discord_id,)).fetchall()
+
+    def user_sound_get(self, discord_id, sound_id):
+        return self.conn.execute("SELECT * FROM twitch_user_sounds WHERE discord_id=? AND id=?",
+                                 (discord_id, sound_id)).fetchone()
+
+    def user_sound_by_hash(self, src_hash=None, file=None):
+        """Any channel's upload with this fingerprint (or stored file), to reuse the stored copy."""
+        col, val = ("src_hash", src_hash) if src_hash else ("file", file)
+        return self.conn.execute(f"SELECT * FROM twitch_user_sounds WHERE {col}=? LIMIT 1", (val,)).fetchone()
+
+    def user_sound_add(self, discord_id, name, file, src_hash, seconds, added_by):
+        cur = self.conn.execute(
+            "INSERT INTO twitch_user_sounds (discord_id, name, file, src_hash, seconds, added_by, created_at) VALUES (?,?,?,?,?,?,?)",
+            (discord_id, name, file, src_hash, seconds, added_by, int(time.time())))
+        self.conn.commit()
+        return cur.lastrowid
+
+    def user_sound_rename(self, discord_id, sound_id, name):
+        self.conn.execute("UPDATE twitch_user_sounds SET name=? WHERE discord_id=? AND id=?", (name, discord_id, sound_id))
+        self.conn.commit()
+
+    def user_sound_delete(self, discord_id, sound_id=None) -> list[str]:
+        """Delete one upload (or all of a channel's). Returns stored files that no channel uses any more."""
+        rows = self.user_sounds(discord_id) if sound_id is None else [r for r in [self.user_sound_get(discord_id, sound_id)] if r]
+        for r in rows:
+            self.conn.execute("DELETE FROM twitch_user_sounds WHERE id=?", (r["id"],))
+        self.conn.commit()
+        return sorted({r["file"] for r in rows if not self.user_sound_by_hash(file=r["file"])})
 
     # ----- channel-points redeem -----
     REWARD_FIELDS = {"reward_id", "sub_id", "title", "cost", "cooldown", "per_stream", "per_user", "ask_number",

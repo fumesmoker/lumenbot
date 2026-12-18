@@ -45,7 +45,8 @@ BUILTINS = [
 ]
 SOUND_WHO = {"everyone": "Everyone", "subs": "Subs, VIPs and mods", "mods": "Mods only"}
 TW_LIMITS = {"commands": 25, "timers": 10, "message": 400, "every_min": 5, "every_max": 240}
-MOD_ONLY = {"addcom", "addtimer"}                       # built-ins only the streamer and mods can use, left out of !lumen
+MOD_ONLY = {"addcom", "addtimer"}
+SECTION_OWN = {"addcom", "addtimer", "playsound"}       # built-ins that follow their own dashboard section, not "Built-in commands"                       # built-ins only the streamer and mods can use, left out of !lumen
 BUILTIN_KEY = {"!rank": "rank", "!elo": "rank", "!lastgame": "lastgame", "!score": "score", "!today": "today", "!mmr": "mmr",
                "!cutoff": "cutoff", "!opgg": "opgg", "!op.gg": "opgg", "!bans": "bans", "!runes": "runes",
                "!average": "average", "!avg": "average", "!autofills": "autofills", "!autofill": "autofills",
@@ -202,9 +203,16 @@ class TwitchCommands:
         if not link or not link["enabled"] or self.db.twitch_blocked(link):
             return None
         fn = self.commands.get(name)
-        if fn and BUILTIN_KEY.get(name) in self.db.twitch_disabled(link):
+        sections = self.db.twitch_sections_off(link)
+        key = BUILTIN_KEY.get(name)
+        if fn and key in self.db.twitch_disabled(link):
             fn = None                                # the streamer switched this one off
+        if fn and (("commands" in sections and key == "addcom") or ("timers" in sections and key == "addtimer")
+                   or ("builtins" in sections and key not in SECTION_OWN)):
+            fn = None                                # ...or the whole section it belongs to
         if not fn:
+            if "commands" in sections:
+                return None
             return await self.custom(link, name.lstrip("!"), user, arg.strip())
         if fn in (self.addcom, self.editcom, self.delcom, self.addtimer, self.timers, self.deltimer):
             if not is_mod(tags, channel):
@@ -313,8 +321,11 @@ class TwitchCommands:
     # ---------------- commands ----------------
     async def help(self, link, arg):
         off = self.db.twitch_disabled(link)
-        names = [f"!{k}" for k, _ in BUILTINS if k not in off and k != "lumen" and k not in MOD_ONLY]
-        names += [f"!{c['name']}" for c in self.db.twitch_customs(link["discord_id"]) if c["enabled"]]
+        sections = self.db.twitch_sections_off(link)
+        names = [f"!{k}" for k, _ in BUILTINS if k not in off and k != "lumen" and k not in MOD_ONLY
+                 and (k == "playsound" or "builtins" not in sections)]
+        if "commands" not in sections:
+            names += [f"!{c['name']}" for c in self.db.twitch_customs(link["discord_id"]) if c["enabled"]]
         return f"LumenBot commands: {' '.join(names)} · {site_host()}"
 
     # ---------------- editing custom commands from chat (streamer and mods) ----------------
@@ -479,6 +490,8 @@ class TwitchCommands:
             login = t["twitch_login"]
             if login in posted or login not in chat.joined:
                 continue                             # one timer per channel per round, no bursts
+            if "timers" in self.db.twitch_sections_off(self.db.twitch_by_login(login)):
+                continue                             # the streamer switched timed messages off
             if now - t["last_sent"] < t["every_min"] * 60:
                 continue
             lines = chat.lines.get(login, 0)

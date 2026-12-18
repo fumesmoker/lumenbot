@@ -98,7 +98,7 @@ class LumenBot(commands.Bot):
         self.twitch_auth = TwitchAuth(self.db, self.session)
         self.tree.interaction_check = self.not_banned
         self.twitch_cmds = TwitchCommands(self)
-        self.overlay = Overlay()          # OBS overlays waiting for !playsound
+        self.overlay = Overlay(self.db)          # OBS overlays waiting for !playsound
         self.rewards = Rewards(self)      # channel-points redeem that plays sounds
         self.rewards.start()
         self.twitch = TwitchChat(self.twitch_auth, self.session, self.twitch_cmds.handle)

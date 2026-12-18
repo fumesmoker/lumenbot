@@ -354,6 +354,7 @@ class Web:
                 await self.bot.rewards.disconnect(s["discord_id"])
             except Exception:
                 log.exception("Removing the channel-points redeem failed")
+            self._forget_files(self.db.user_sound_delete(s["discord_id"]))
             self.db.twitch_unlink(s["discord_id"])
         else:
             return web.json_response({"error": "Unknown action."}, status=400)
@@ -378,7 +379,7 @@ class Web:
 
     async def api_twitch_custom(self, request):
         from twitch_cmds import BUILTINS
-        from sounds import sound_list
+        from sounds import channel_sounds, sound_list
         s, link, role = self._tw_link(request, request.query.get("channel"))
         if role == "owner":
             await self._reward_refresh(link["discord_id"])
@@ -390,33 +391,142 @@ class Web:
             "account": f"{link['riot_name']}#{link['riot_tag']}" if link["puuid"] else None,
             "joined": bool(chat and link["twitch_login"] in chat.joined), "bot_login": (self.bot.twitch_auth.bot or {}).get("login") if self.bot.twitch_auth else None,
             "role": role, "mods_manage": bool(link["mods_manage"]),
+            "sections": {**{k: k not in self.db.twitch_sections_off(link) for k in self.db.SECTIONS},
+                         "sounds": not (self.db.sound_get(owner) and not self.db.sound_get(owner)["enabled"])},
             "builtins": [{"key": k, "desc": d, "on": k not in off} for k, d in BUILTINS],
             "commands": [{"id": c["id"], "name": c["name"], "response": c["response"], "cooldown": c["cooldown"],
                           "enabled": bool(c["enabled"]), "uses": c["uses"]} for c in self.db.twitch_customs(owner)],
             "timers": [{"id": t["id"], "message": t["message"], "every": t["every_min"], "min_lines": t["min_lines"],
                         "enabled": bool(t["enabled"]), "last_sent": t["last_sent"]} for t in self.db.twitch_timers(owner)],
             "limits": TW_LIMITS,
-            "sound": dict(self._sound_view(link, role), sounds=await sound_list()),
+            "sound": dict(self._sound_view(link, role), sounds=await sound_list(channel_sounds(self.db, owner)),
+                          library=await self._sound_library(owner)),
         })
 
     async def api_twitch_sound_file(self, request):
         """A sound file, so the streamer or a mod can preview it in the browser."""
-        from sounds import sound_files
-        self._tw_link(request, request.query.get("channel"))
-        files = sound_files()
-        n = request.query.get("n", "")
-        if not n.isdigit() or not 1 <= int(n) <= len(files):
+        from sounds import USER_DIR, channel_sounds, sound_files
+        _, link, _ = self._tw_link(request, request.query.get("channel"))
+        uid, q = link["discord_id"], request.query
+        path = None
+        if q.get("n", "").isdigit():                 # the channel's numbered list
+            files = channel_sounds(self.db, uid)
+            if 1 <= int(q["n"]) <= len(files):
+                path = files[int(q["n"]) - 1]["path"]
+        elif q.get("d", "").isdigit():               # a default sound, also when it's switched off
+            files = sound_files()
+            if 1 <= int(q["d"]) <= len(files):
+                path = files[int(q["d"]) - 1]
+        elif q.get("u", "").isdigit():               # one of the channel's uploads
+            row = self.db.user_sound_get(uid, int(q["u"]))
+            path = USER_DIR / row["file"] if row else None
+        if not path or not path.is_file():
             raise web.HTTPNotFound()
-        resp = web.FileResponse(files[int(n) - 1])
+        resp = web.FileResponse(path)
         resp.headers["Cache-Control"] = "private, max-age=3600"
         return resp
 
+    async def _sound_library(self, uid):
+        """Default sounds with on/off, and the channel's own uploads, for the dashboard."""
+        from sounds import MAX_USER_SOUNDS, sound_files, sound_label, sound_length
+        cfg = self.db.sound_get(uid)
+        off = set(json.loads(cfg["defaults_off"])) if cfg and cfg["defaults_off"] else set()
+        return {
+            "defaults": [{"d": i, "file": p.name, "name": sound_label(p), "on": p.name not in off,
+                          "seconds": await sound_length(p)} for i, p in enumerate(sound_files(), 1)],
+            "own": [{"id": r["id"], "name": r["name"], "seconds": r["seconds"]} for r in self.db.user_sounds(uid)],
+            "max_own": MAX_USER_SOUNDS,
+        }
+
+    async def api_twitch_sound_upload(self, request):
+        """A streamer (or their mod) uploads a sound for their channel. Duplicates are caught by fingerprint:
+        a default sound is switched on instead, a sound the channel already has is refused, and a sound another
+        channel uploaded is reused rather than stored twice."""
+        import tempfile
+        import chatfilter
+        from sounds import (MAX_UPLOAD, MAX_USER_SOUNDS, USER_DIR, SoundError, channel_sounds, default_hashes,
+                            file_hash, import_sound)
+        self.require_csrf(request)
+        s, link, role = self._tw_link(request, request.query.get("channel"))
+        uid = link["discord_id"]
+        err = lambda m, st=400: web.json_response({"error": m}, status=st)
+        if len(self.db.user_sounds(uid)) >= MAX_USER_SOUNDS:
+            return err(f"A channel can have up to {MAX_USER_SOUNDS} of its own sounds. Delete one first.")
+        if time.time() - self._tw_test.get(("upload", uid), 0) < 5:
+            return err("Give it a few seconds before uploading another.", 429)
+        self._tw_test[("upload", uid)] = time.time()
+        if not request.content_type.startswith("multipart/"):
+            return err("Pick a sound file.")
+        USER_DIR.mkdir(parents=True, exist_ok=True)
+        fd, tmpname = tempfile.mkstemp(dir=USER_DIR, prefix="up-", suffix=".tmp")
+        tmp, out = Path(tmpname), USER_DIR / f"enc-{secrets.token_hex(8)}.mp3"
+        try:
+            name, orig, size = "", "", 0
+            with os.fdopen(fd, "wb") as f:
+                reader = await request.multipart()
+                while (part := await reader.next()) is not None:
+                    if part.name == "name":
+                        name = (await part.read_chunk(400)).decode("utf-8", "ignore")
+                    elif part.name == "file":
+                        orig = part.filename or ""
+                        while chunk := await part.read_chunk(65536):
+                            size += len(chunk)
+                            if size > MAX_UPLOAD:
+                                return err("That file is too big. Sounds can be up to 3 MB.", 413)
+                            f.write(chunk)
+            if not size:
+                return err("Pick a sound file.")
+            name = " ".join((name.strip() or re.sub(r"[_\-]+", " ", Path(orig).stem)).split())[:40] or "my sound"
+            if chatfilter.mask(name) != name:
+                return err("That name isn't allowed.")
+            src = await asyncio.to_thread(file_hash, tmp)
+
+            def number_of(kind, key):
+                return next((i for i, e in enumerate(channel_sounds(self.db, uid), 1) if e["kind"] == kind and e["key"] == key), None)
+            dflt = (await asyncio.to_thread(default_hashes)).get(src)
+            if dflt:                                   # one of the default sounds
+                cfg = self.db.sound_get(uid)
+                off = set(json.loads(cfg["defaults_off"])) if cfg and cfg["defaults_off"] else set()
+                if dflt in off:
+                    self.db.sound_defaults_off(uid, off - {dflt})
+                    return web.json_response({"ok": True, "duplicate": True,
+                                              "message": f"That's already a default sound, so it's been switched back on as #{number_of('default', dflt)}."})
+                return err(f"That's already default sound #{number_of('default', dflt)}, so there's no need to upload it.")
+            mine = next((r for r in self.db.user_sounds(uid) if r["src_hash"] == src), None)
+            if mine:
+                return err(f"You've already uploaded that sound (#{number_of('own', mine['id'])} {mine['name']}).")
+            other = self.db.user_sound_by_hash(src_hash=src)
+            if other and (USER_DIR / other["file"]).is_file():   # another channel has it: reuse the stored file
+                sid = self.db.user_sound_add(uid, name, other["file"], src, other["seconds"], s["username"])
+            else:
+                seconds = await import_sound(tmp, out)
+                stored = f"{(await asyncio.to_thread(file_hash, out))[:32]}.mp3"
+                if any(r["file"] == stored for r in self.db.user_sounds(uid)):
+                    return err("You've already uploaded that sound.")
+                if (USER_DIR / stored).is_file():
+                    out.unlink()
+                else:
+                    out.replace(USER_DIR / stored)
+                sid = self.db.user_sound_add(uid, name, stored, src, seconds, s["username"])
+        except SoundError as ex:
+            return err(str(ex))
+        finally:
+            tmp.unlink(missing_ok=True)
+            out.unlink(missing_ok=True)
+        log.info("%s uploaded sound %r for #%s", s["discord_id"], name, link["twitch_login"])
+        return web.json_response({"ok": True, "n": number_of("own", sid), "name": name})
+
+    def _forget_files(self, files):
+        from sounds import USER_DIR
+        for f in files:
+            (USER_DIR / f).unlink(missing_ok=True)
+
     def _sound_view(self, link, role):
         from twitch_cmds import SOUND_WHO
-        from sounds import sound_files
+        from sounds import channel_sounds
         uid = link["discord_id"]
         cfg = self.db.sound_get(uid)
-        view = {"who_options": SOUND_WHO, "count": len(sound_files()), "who": "everyone", "cooldown": 120, "enabled": True,
+        view = {"who_options": SOUND_WHO, "count": len(channel_sounds(self.db, uid)), "who": "everyone", "cooldown": 120, "enabled": True,
                 "obs": self.bot.overlay.connected(uid)}
         if cfg:
             view.update(who=cfg["who"], cooldown=cfg["cooldown"], enabled=bool(cfg["enabled"]))
@@ -468,13 +578,13 @@ class Web:
         return self._private(web.FileResponse(WEB_DIR / "overlay.html"))
 
     async def overlay_sound(self, request):
-        from sounds import sound_files
-        self._overlay_row(request)
-        files = sound_files()
+        from sounds import channel_sounds
+        row = self._overlay_row(request)
+        files = channel_sounds(self.db, row["discord_id"])
         n = request.match_info["n"]
         if not n.isdigit() or not 1 <= int(n) <= len(files):
             raise web.HTTPNotFound()
-        return self._private(web.FileResponse(files[int(n) - 1]), "private, max-age=86400")
+        return self._private(web.FileResponse(files[int(n) - 1]["path"]), "no-cache")
 
     async def overlay_events(self, request):
         """A live feed (server-sent events) the overlay page listens to; each !playsound arrives as a 'play' event."""
@@ -528,6 +638,14 @@ class Web:
             if role != "owner":
                 return err("Only the streamer can change this.")
             self.db.twitch_set_mods_manage(uid, bool(body.get("enabled")))
+        elif action == "section":                 # switch a whole dashboard section on or off
+            key, on = body.get("key"), bool(body.get("on"))
+            if key == "sounds":
+                self.db.sound_set_enabled(uid, on)
+            elif key in self.db.SECTIONS:
+                self.db.twitch_set_section(uid, key, on)
+            else:
+                return err("Unknown section.")
         elif action == "builtin":
             keys = {k for k, _ in BUILTINS}
             off = self.db.twitch_disabled(link)
@@ -556,6 +674,9 @@ class Web:
             n = body.get("n") if action == "sound_play" else None
             if action == "sound_play" and (type(n) is not int):
                 return err("Pick a sound.")
+            cfg = self.db.sound_get(uid)
+            if cfg and not cfg["enabled"]:
+                return err("Sounds are switched off. Turn the section back on first.")
             if not self.bot.overlay.connected(uid):
                 return err("Your OBS overlay isn't open. Add the overlay link to OBS first." if role == "owner"
                            else "The streamer's OBS overlay isn't open right now.")
@@ -568,6 +689,29 @@ class Web:
             from twitch_cmds import SOUND_WHO
             who = body.get("who") if body.get("who") in SOUND_WHO else "everyone"
             self.db.sound_save(uid, who, as_int(body.get("cooldown"), 10, 3600, 120), bool(body.get("enabled", True)))
+        elif action == "sound_default":            # switch one default sound (or all of them) on or off
+            from sounds import sound_files
+            names = {p.name for p in sound_files()}
+            cfg = self.db.sound_get(uid)
+            off = set(json.loads(cfg["defaults_off"])) if cfg and cfg["defaults_off"] else set()
+            pick = names if body.get("all") else {body.get("file")} & names
+            if not pick:
+                return err("That sound no longer exists.")
+            off = (off - pick) if body.get("on") else (off | pick)
+            self.db.sound_defaults_off(uid, off & names)
+        elif action == "usound_rename":
+            name = " ".join(str(body.get("name", "")).split())[:40]
+            if not name or chatfilter.mask(name) != name:
+                return err("Pick another name.")
+            if not self.db.user_sound_get(uid, body.get("id")):
+                return err("That sound no longer exists.")
+            self.db.user_sound_rename(uid, body.get("id"), name)
+        elif action == "usound_delete":
+            if not self.db.user_sound_get(uid, body.get("id")):
+                return err("That sound no longer exists.")
+            self._forget_files(self.db.user_sound_delete(uid, body.get("id")))
+            if role == "mod":
+                log.info("Mod %s deleted an uploaded sound on #%s", s["discord_id"], link["twitch_login"])
         elif action == "overlay_reset":
             if role != "owner":
                 return err("Only the streamer can change this.")
@@ -624,6 +768,8 @@ class Web:
             chat = self.bot.twitch
             if not t:
                 return err("That timed message no longer exists.")
+            if "timers" in self.db.twitch_sections_off(link):
+                return err("Timed messages are switched off. Turn the section back on first.")
             if not link["enabled"] or not chat or link["twitch_login"] not in chat.joined:
                 return err("LumenBot isn't in your chat right now. Switch it on first.")
             last = self._tw_test.get(uid, 0)
@@ -896,6 +1042,7 @@ class Web:
             web.get("/api/twitch", self.api_twitch), web.post("/api/twitch", self.api_twitch_update),
             web.get("/api/twitch/custom", self.api_twitch_custom),
             web.get("/api/twitch/sound-file", self.api_twitch_sound_file), web.post("/api/twitch/custom", self.api_twitch_custom_update),
+            web.post("/api/twitch/sound-upload", self.api_twitch_sound_upload),
             web.get("/overlay/{token}", self.overlay_page), web.get("/overlay/{token}/events", self.overlay_events),
             web.get("/overlay/{token}/sound/{n}", self.overlay_sound),
             web.get("/api/guild/{gid}", self.api_guild),

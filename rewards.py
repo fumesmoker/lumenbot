@@ -21,7 +21,7 @@ from collections import deque
 
 import aiohttp
 
-from sounds import sound_files
+from sounds import channel_sounds
 
 log = logging.getLogger("lumenbot.rewards")
 
@@ -152,11 +152,13 @@ class Rewards:
         return RewardError(f"Twitch said no ({status}{': ' + msg if msg else ''}).")
 
     # ---------------- the reward ----------------
-    @staticmethod
-    def _reward_body(o: dict) -> dict:
+    def count(self, uid: int) -> int:
+        return len(channel_sounds(self.db, uid))
+
+    def _reward_body(self, o: dict, uid: int) -> dict:
         """o: title, cost, cooldown (s, 0 = none), ask_number, per_stream / per_user (0 = no limit), enabled."""
         return {"title": o["title"], "cost": o["cost"], "is_enabled": o.get("enabled", True), "background_color": COLOR,
-                "prompt": prompt_for(len(sound_files())), "is_user_input_required": o["ask_number"],
+                "prompt": prompt_for(self.count(uid)), "is_user_input_required": o["ask_number"],
                 "is_global_cooldown_enabled": o["cooldown"] > 0, "global_cooldown_seconds": max(o["cooldown"], 1),
                 "is_max_per_stream_enabled": o["per_stream"] > 0, "max_per_stream": max(o["per_stream"], 1),
                 "is_max_per_user_per_stream_enabled": o["per_user"] > 0, "max_per_user_per_stream": max(o["per_user"], 1),
@@ -173,11 +175,11 @@ class Rewards:
             raise RewardError("Allow LumenBot to manage your channel points first.")
         o = dict(DEFAULTS, **(opts or {}))
         st, data = await self.helix(row, "POST", "/channel_points/custom_rewards", {"broadcaster_id": row["twitch_id"]},
-                                    self._reward_body(o))
+                                    self._reward_body(o, uid))
         if st != 200 or not data.get("data"):
             raise self._twitch_error(st, data)
         reward_id = data["data"][0]["id"]
-        self.db.reward_set(uid, reward_id=reward_id, prompt_count=len(sound_files()), last_error=None, **self._save_fields(o))
+        self.db.reward_set(uid, reward_id=reward_id, prompt_count=self.count(uid), last_error=None, **self._save_fields(o))
         log.info("Created channel-points reward for %s (#%s)", uid, row["twitch_login"])
         await self.subscribe(self.db.reward_get(uid))
 
@@ -187,13 +189,13 @@ class Rewards:
             raise RewardError("There's no redeem to change. Create it first.")
         st, data = await self.helix(row, "PATCH", "/channel_points/custom_rewards",
                                     {"broadcaster_id": row["twitch_id"], "id": row["reward_id"]},
-                                    self._reward_body(o))
+                                    self._reward_body(o, uid))
         if st == 404:
             await self._gone(row)
             raise RewardError("That redeem was deleted on Twitch. Create it again.")
         if st != 200:
             raise self._twitch_error(st, data)
-        self.db.reward_set(uid, prompt_count=len(sound_files()), last_error=None, **self._save_fields(o))
+        self.db.reward_set(uid, prompt_count=self.count(uid), last_error=None, **self._save_fields(o))
 
     async def delete(self, uid: int):
         row = self.db.reward_get(uid)
@@ -294,9 +296,9 @@ class Rewards:
             cursor = (data.get("pagination") or {}).get("cursor")
             if not cursor:
                 break
-        count = len(sound_files())
         for row in rows:
             uid = row["discord_id"]
+            count = self.count(uid)
             try:
                 async with self.s.get(VALIDATE_URL, headers={"Authorization": f"OAuth {row['access_token']}"}) as r:
                     ok = r.status == 200
@@ -372,7 +374,7 @@ class Rewards:
             problem = "the OBS overlay isn't open"
         ok, what = False, ""
         if not problem:
-            number = pick_number(ev.get("user_input"), len(sound_files()))
+            number = pick_number(ev.get("user_input"), self.count(uid))
             ok, what = overlay.play(uid, number, user)
             if not ok:
                 problem = what.rstrip(".").lower()
