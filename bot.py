@@ -20,7 +20,7 @@ from skingame import SkinGame
 import shop
 from twitch_chat import TwitchAuth, TwitchChat
 from twitch_cmds import TwitchCommands
-from sounds import Overlay
+from sounds import ObsWatch, Overlay
 from rewards import Rewards
 from songs import Songs
 from spotify import Spotify
@@ -106,6 +106,8 @@ class LumenBot(commands.Bot):
         self.spotify = Spotify(self)      # the streamer's Spotify, for song requests
         self.songs = Songs(self)          # song requests, played through a second OBS source (or Spotify)
         self.songs.start()
+        self.obs_watch = ObsWatch(self)  # verifies the OBS overlay when a stream starts
+        self.obs_watch.start()
         self.twitch = TwitchChat(self.twitch_auth, self.session, self.twitch_cmds.handle)
         self.twitch_timer_task = asyncio.create_task(self.twitch_cmds.timer_loop())
         self.twitch_lobby_task = asyncio.create_task(self.twitch_cmds.lobby_loop())

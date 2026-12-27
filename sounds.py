@@ -15,6 +15,7 @@ import logging
 import os
 import random
 import re
+import time
 from pathlib import Path
 
 log = logging.getLogger("lumenbot.sounds")
@@ -139,6 +140,67 @@ class Overlay:
             self._put(q, event)
         log.info("Overlay sound #%s (%s) for %s", n, pick["path"].name, uid)
         return True, f"sound #{n}"
+
+
+class ObsWatch:
+    """Notices when a channel goes live and verifies that its OBS overlay is connected. OBS can open a little after
+    the stream does, so a missing overlay keeps being checked; the dashboard shows the result."""
+    EVERY = 60          # seconds between "who is live" checks
+    GRACE = 180         # how long OBS gets to connect before the check says it's missing
+    OFFLINE_AFTER = 3   # misses in a row before a stream counts as over (one failed lookup isn't the end of a stream)
+
+    def __init__(self, bot):
+        self.bot = bot
+        self.live: dict[int, dict] = {}     # discord id -> {since, verified, missing, misses}
+        self.task: asyncio.Task | None = None
+
+    def start(self):
+        if not self.task:
+            self.task = asyncio.create_task(self._loop())
+
+    async def _loop(self):
+        await asyncio.sleep(20)
+        while True:
+            try:
+                await self.check()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("OBS check failed")
+            await asyncio.sleep(self.EVERY)
+
+    async def check(self):
+        links = {r["discord_id"]: r["twitch_login"].lower() for r in
+                 self.bot.db.conn.execute("SELECT discord_id, twitch_login FROM twitch_links WHERE enabled=1")}
+        live = await self.bot.twitch_auth.live_logins(links.values())
+        now = time.time()
+        for uid in [u for u in self.live if u not in links]:
+            del self.live[uid]
+        for uid, login in links.items():
+            st = self.live.get(uid)
+            if login not in live:
+                if st:
+                    st["misses"] += 1
+                    if st["misses"] >= self.OFFLINE_AFTER:
+                        del self.live[uid]
+                continue
+            if not st:
+                st = self.live[uid] = {"since": now, "verified": None, "missing": False, "misses": 0}
+                log.info("#%s went live, checking its OBS overlay", login)
+            st["misses"] = 0
+            if self.bot.overlay.connected(uid):
+                if not st["verified"]:
+                    st["verified"] = now
+                    log.info("OBS overlay verified for #%s", login)
+                st["missing"] = False
+            elif not st["missing"] and now - st["since"] >= self.GRACE:
+                st["missing"] = True
+                log.info("OBS overlay isn't open for #%s, which is live", login)
+
+    def view(self, uid: int) -> dict:
+        """What the dashboard shows. 'obs' is always the connection right now."""
+        obs, st = bool(self.bot.overlay.connected(uid)), self.live.get(uid)
+        return {"obs": obs, "live": bool(st), "missing": bool(st and st["missing"] and not obs)}
 
 
 # ---------------- uploads ----------------

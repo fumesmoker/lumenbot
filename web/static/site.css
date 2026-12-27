@@ -708,3 +708,5 @@ html{scroll-padding-top:86px}
 .is-closed:not(.card) > .coll-h{margin-bottom:0}
 .alts-h.coll-h .coll-btn,label.l.coll-h .coll-btn{width:18px;height:18px;font-size:10px;margin-right:6px;vertical-align:0}
 @media (prefers-reduced-motion: reduce){.coll-btn{transition:none}}
+
+.obs-state.warn{color:#ffb84d;background:rgba(255,184,77,.12);border-color:rgba(255,184,77,.35)}

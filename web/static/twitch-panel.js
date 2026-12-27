@@ -54,7 +54,7 @@ async function openTwitch(channel = null) {
   if (state.me) renderServers();                 // the server list may not have loaded yet; boot() draws it then
   markTw();
   history.replaceState(null, '', '/dashboard?twitch' + (channel ? '=' + encodeURIComponent(channel) : ''));
-  try { [tw.data, tw.songs] = await Promise.all([api('/api/twitch/custom' + twQ()), api('/api/twitch/songs' + twQ()).catch(() => null)]); renderTwitch(); songPoll(); }
+  try { [tw.data, tw.songs] = await Promise.all([api('/api/twitch/custom' + twQ()), api('/api/twitch/songs' + twQ()).catch(() => null)]); renderTwitch(); songPoll(); obsPoll(); }
   catch (e) { $('#main').innerHTML = `<div class="empty"><h2>Couldn’t load your Twitch settings</h2><p>${esc(e.message)}</p></div>`; }
 }
 
@@ -360,14 +360,32 @@ function libraryBox() {
   </div>`;
 }
 
+// The OBS status stays current while the page is open. The bot verifies it whenever a stream starts.
+const obsPill = (o) => o.obs ? `<span class="obs-state on" id="obspill">● ${o.live ? 'Live · OBS connected' : 'OBS connected'}</span>`
+  : `<span class="obs-state${o.missing ? ' warn' : ''}" id="obspill">${o.missing ? '⚠ Live, but OBS overlay isn’t open' : o.live ? '○ Live · waiting for OBS' : '○ OBS not connected'}</span>`;
+function showObs(o) {
+  if (!tw.data?.sound) return;
+  tw.data.sound.obs = o.obs; tw.obs = o;
+  const p = document.getElementById('obspill'); if (p) p.outerHTML = obsPill(o);
+}
+const obsSeen = () => showObs({ live: !!tw.obs?.live, obs: true, missing: false });
+async function checkObs() {
+  const ch = tw.channel;
+  try { const o = await api('/api/twitch/obs' + twQ()); if (tw.channel === ch) showObs(o); } catch (_) {}
+}
+function obsPoll() {
+  clearInterval(tw.obsTimer);
+  tw.obs = null;
+  checkObs();
+  tw.obsTimer = setInterval(() => { if (state.view === 'twitch' && !document.hidden && document.getElementById('obspill')) checkObs(); }, 10000);
+}
+
 function soundCard() {
   const s = tw.data.sound;
   if (!s) return '';
   const opts = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(l)}</option>`).join('');
   const mod = tw.data.role === 'mod';
-  const status = s.obs
-    ? `<span class="obs-state on">● OBS connected</span>`
-    : `<span class="obs-state">○ OBS not connected</span>`;
+  const status = obsPill({ live: tw.obs?.live, missing: tw.obs?.missing && !s.obs, obs: s.obs });
   const setup = s.url ? `<div class="obs-setup">
       <label class="l">Your OBS overlay link <span class="muted">· keep it private, anyone with it can see your sounds pop up</span></label>
       <div class="obs-link"><input class="in" id="obsurl" type="password" readonly value="${esc(location.origin + s.url)}" aria-label="OBS overlay link">
@@ -387,13 +405,13 @@ function soundCard() {
         <div class="twf-cd"><label class="l">Cooldown</label><select class="in" name="cooldown">${opts(SOUND_CD.map((c) => [c, cdLabel(c)]), s.cooldown)}</select></div>
       </div>
       <div class="twform-actions"><button class="btn btn-gold btn-sm" type="submit">Save</button>
-        <button class="btn btn-ghost btn-sm" type="button" id="soundtest" ${s.obs ? '' : 'disabled'}>🔊 Test sound</button>
+        <button class="btn btn-ghost btn-sm" type="button" id="soundtest">🔊 Test sound</button>
         <button class="btn btn-ghost btn-sm" type="button" id="obsrecheck">↻ Check OBS</button></div>
     </form>`;
   const pads = (s.sounds || []).length ? `<div class="pads">${s.sounds.map((x) => `<div class="pad">
-      <button class="pad-play" data-soundplay="${x.n}" ${s.obs ? '' : 'disabled'} title="Play on stream"><span class="pad-n">${x.n}</span><span class="pad-name">${esc(x.name)}</span><span class="pad-len">${x.seconds ? x.seconds + ' s' : ''}</span></button>
+      <button class="pad-play" data-soundplay="${x.n}" title="Play on stream"><span class="pad-n">${x.n}</span><span class="pad-name">${esc(x.name)}</span><span class="pad-len">${x.seconds ? x.seconds + ' s' : ''}</span></button>
       <button class="iconbtn pad-hear" data-soundhear="${x.n}" title="Preview here (only you hear it)" aria-label="Preview ${esc(x.name)}">🎧</button></div>`).join('')}</div>
-    <p class="muted" style="font-size:12.5px;margin:10px 0 0">Click a sound to play it on stream${s.obs ? '' : ' (once OBS is connected)'}. 🎧 plays it only in your browser. In chat: <code>!playsound 7</code>.</p>` : '';
+    <p class="muted" style="font-size:12.5px;margin:10px 0 0">Click a sound to play it on stream (${mod ? 'the streamer’s' : 'your'} OBS has to be open). 🎧 plays it only in your browser. In chat: <code>!playsound 7</code>.</p>` : '';
   return `<div class="${sectCls('sounds')}" id="tw-sounds"><div class="head"><h3>🔊 Jumpscare sounds <span class="badge">${s.count} sound${s.count === 1 ? '' : 's'}</span></h3><div class="head-r">${status}${sectSwitch('sounds')}</div></div>${sectNote('sounds')}
     <p class="muted" style="margin:-8px 0 16px;font-size:14px">When someone types <code>!playsound</code> in ${mod ? 'chat' : 'your chat'}, a random sound plays on stream through ${mod ? 'the streamer’s' : 'your'} OBS, with a little pop-up saying who did it.
       <code>!playsound 3</code> plays sound #3. Sounds only play while the overlay is open in OBS.</p>
@@ -522,7 +540,7 @@ function bindTwitch() {
     });
     $('#soundtest').addEventListener('click', async (e) => {
       const b = e.currentTarget; b.disabled = true;
-      try { const r = await api('/api/twitch/custom', { action: 'sound_test', channel: tw.channel }); toast(`Playing ${r.played} on stream.`); }
+      try { const r = await api('/api/twitch/custom', { action: 'sound_test', channel: tw.channel }); toast(`Playing ${r.played} on stream.`); obsSeen(); }
       catch (err) { toast(err.message, false); }
       setTimeout(() => { b.disabled = false; }, 2000);
     });
@@ -601,7 +619,7 @@ function bindTwitch() {
   });
   document.querySelectorAll('[data-soundplay]').forEach((b) => b.addEventListener('click', async () => {
     b.classList.add('busy');
-    try { await api('/api/twitch/custom', { action: 'sound_play', n: +b.dataset.soundplay, channel: tw.channel }); toast(`Playing #${b.dataset.soundplay} on stream.`); }
+    try { await api('/api/twitch/custom', { action: 'sound_play', n: +b.dataset.soundplay, channel: tw.channel }); toast(`Playing #${b.dataset.soundplay} on stream.`); obsSeen(); }
     catch (err) { toast(err.message, false); }
     setTimeout(() => b.classList.remove('busy'), 800);
   }));

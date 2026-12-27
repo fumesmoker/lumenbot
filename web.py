@@ -595,6 +595,11 @@ class Web:
         return {"id": r["id"], "n": i, "source": r["source"], "url": r["url"], "title": r["title"], "author": r["author"],
                 "seconds": r["seconds"], "by": r["user_name"], "status": r["status"]}
 
+    async def api_twitch_obs(self, request):
+        """Is the channel live, and is its OBS overlay open? The dashboard asks every few seconds."""
+        _, link, _ = self._tw_link(request, request.query.get("channel"))
+        return web.json_response(self.bot.obs_watch.view(link["discord_id"]))
+
     async def api_twitch_songs(self, request):
         from songs import LIMITS, SONG_WHO
         s, link, role = self._tw_link(request, request.query.get("channel"))
@@ -1314,7 +1319,7 @@ class Web:
             web.get("/overlay/{token}", self.overlay_page), web.get("/overlay/{token}/events", self.overlay_events),
             web.get("/overlay/{token}/sound/{n}", self.overlay_sound),
             web.get("/overlay/{token}/songs", self.songs_page), web.get("/overlay/{token}/songs/events", self.songs_events),
-            web.post("/overlay/{token}/songs/report", self.songs_report), web.get("/api/twitch/songs", self.api_twitch_songs),
+            web.post("/overlay/{token}/songs/report", self.songs_report), web.get("/api/twitch/songs", self.api_twitch_songs), web.get("/api/twitch/obs", self.api_twitch_obs),
             web.get("/api/guild/{gid}", self.api_guild),
             web.post("/api/guild/{gid}/link", self.api_link),
             web.post("/api/guild/{gid}/link/verify", self.api_link_verify),
